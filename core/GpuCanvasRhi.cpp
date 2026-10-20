@@ -133,12 +133,15 @@ GpuInfo gpuInfo()
     return info;
 }
 
-QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers)
+namespace {
+
+/// Draws one tile of the canvas on the GPU and reads it back, straight alpha. `tile` is in document
+/// pixels; the picture drawn is only that rectangle, so each tile is a small render target.
+QImage renderTile(QRhi *rhi, const QSize &canvasSize, const QVector<GpuLayer> &layers,
+                  const QRect &tile)
 {
-    Device &found = device();
-    if (!found.ok || layers.isEmpty() || size.isEmpty())
-        return QImage();
-    QRhi *rhi = found.rhi;
+    Q_UNUSED(canvasSize);
+    const QSize size = tile.size();
 
     const QShader vertexShader = loadShader(QStringLiteral("canvas.vert.qsb"));
     const QShader fragmentShader = loadShader(QStringLiteral("canvas.frag.qsb"));
@@ -254,10 +257,12 @@ QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers)
         const GpuLayer &layer = layers.at(index);
         float quad[24];
         // Document pixels to clip space: x right, y down, so the canvas keeps the picture's sense.
-        const float left = float(layer.offset.x() / size.width()) * 2.0f - 1.0f;
-        const float top = float(layer.offset.y() / size.height()) * 2.0f - 1.0f;
-        const float right = float((layer.offset.x() + layer.pixels.width()) / size.width()) * 2.0f - 1.0f;
-        const float bottom = float((layer.offset.y() + layer.pixels.height()) / size.height()) * 2.0f - 1.0f;
+        const float left = float((layer.offset.x() - tile.x()) / size.width()) * 2.0f - 1.0f;
+        const float top = float((layer.offset.y() - tile.y()) / size.height()) * 2.0f - 1.0f;
+        const float right =
+            float((layer.offset.x() + layer.pixels.width() - tile.x()) / size.width()) * 2.0f - 1.0f;
+        const float bottom =
+            float((layer.offset.y() + layer.pixels.height() - tile.y()) / size.height()) * 2.0f - 1.0f;
         // Vulkan hands the rows back bottom first and Direct 3D top first, so the quad is laid out
         // to match the back end in use rather than one orientation being declared correct.
         if (rhi->backend() == QRhi::Vulkan)
@@ -327,6 +332,44 @@ QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers)
         }
     }
     return straight;
+}
+
+} // namespace
+
+QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers,
+                            const QSize &tileSize)
+{
+    Device &found = device();
+    if (!found.ok || layers.isEmpty() || size.isEmpty())
+        return QImage();
+
+    // The tiles, row by row. An empty or non-positive tile size means one tile of the whole canvas,
+    // which is the untitled path.
+    QVector<QRect> tiles;
+    if (tileSize.isEmpty() || tileSize.width() <= 0 || tileSize.height() <= 0) {
+        tiles.append(QRect(QPoint(0, 0), size));
+    } else {
+        for (int y = 0; y < size.height(); y += tileSize.height()) {
+            for (int x = 0; x < size.width(); x += tileSize.width()) {
+                tiles.append(QRect(x, y, std::min(tileSize.width(), size.width() - x),
+                                   std::min(tileSize.height(), size.height() - y)));
+            }
+        }
+    }
+
+    QImage picture(size, QImage::Format_RGBA8888);
+    picture.fill(0);
+    for (const QRect &tile : tiles) {
+        const QImage piece = renderTile(found.rhi, size, layers, tile);
+        if (piece.isNull())
+            return QImage();
+        if (piece.size() != tile.size())
+            return QImage();
+        for (int row = 0; row < tile.height(); ++row)
+            std::memcpy(picture.scanLine(tile.y() + row) + qint64(tile.x()) * 4,
+                        piece.constScanLine(row), size_t(tile.width()) * 4);
+    }
+    return picture;
 }
 
 } // namespace comp

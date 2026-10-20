@@ -35,8 +35,13 @@ struct GpuLayer {
 /// Blend modes other than Normal, masks, clipping and clipping stacks are not handled here: the
 /// point of this path is to show that the same canvas arithmetic runs on the GPU at all.
 ///
+/// `tileSize` splits the canvas into rectangles drawn one at a time, the way a tiled canvas works.
+/// An empty size draws the whole canvas in one go. Tiling must not change a pixel, which is what the
+/// check compares.
+///
 /// Returns a null image when there is no GPU backend, when `layers` is empty, or when the GPU
 /// refuses the work; `gpuInfo().reason` then says why.
-QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers);
+QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers,
+                            const QSize &tileSize = QSize());
 
 } // namespace comp

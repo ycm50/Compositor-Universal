@@ -1310,11 +1310,28 @@ int main(int argc, char *argv[])
             for (int x = 0; x < reference.width() * 4; ++x)
                 worst = qMax(worst, qAbs(int(wanted[x]) - int(got[x])));
         }
+        // Tiling must not change a pixel either: the same canvas drawn as 16x16 and as 13x11
+        // rectangles has to land on the very same picture, which is the contract the CPU tiled
+        // render is checked against.
+        int tiledWorst = 0;
+        for (const QSize &tileSize : { QSize(16, 16), QSize(13, 11) }) {
+            const QImage tiled = comp::compositeLayersOnGpu(QSize(64, 48), gpuLayers, tileSize);
+            if (tiled.isNull() || tiled.size() != reference.size())
+                return 1;
+            for (int y = 0; y < reference.height(); ++y) {
+                const uchar *wanted = reference.constScanLine(y);
+                const uchar *got = tiled.constScanLine(y);
+                for (int x = 0; x < reference.width() * 4; ++x)
+                    tiledWorst = qMax(tiledWorst, qAbs(int(wanted[x]) - int(got[x])));
+            }
+        }
         // One step of slack: the canvas is premultiplied while it is drawn and turned back into
         // straight alpha afterwards, which can round either way.
-        std::printf("gpucheck %s: %s %s, worst channel difference %d\n", worst <= 1 ? "ok" : "FAILED",
-                    qPrintable(info.backend), qPrintable(info.device), worst);
-        return worst <= 1 ? 0 : 1;
+        const bool passed = worst <= 1 && tiledWorst <= 1;
+        std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d\n",
+                    passed ? "ok" : "FAILED", qPrintable(info.backend), qPrintable(info.device), worst,
+                    tiledWorst);
+        return passed ? 0 : 1;
     }
     if (argc >= 4 && QString::fromLocal8Bit(argv[1]) == QLatin1StringView("--distortcheck")) {
         MainWindow window;

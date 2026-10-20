@@ -42,7 +42,7 @@ The commands below are copied from `CMakeLists.txt`; paths are shortened with `â
 |---|---|---|---|
 | 12 | `distortcheck` | Free transform: handles, preview, commit, pixels change | `compositor --distortcheck samples/Demo.comp <out.png>` |
 | 13 | `cursorcheck` | The zoom tool's drag direction, option flip and release | `compositor --cursorcheck` |
-| 14 | `gpucheck` | The GPU canvas against the CPU compositor; says "skipped" when the build has no GPU path | `compositor --gpucheck` |
+| 14 | `gpucheck` | The GPU canvas against the CPU compositor, whole and tiled; says "skipped" when the build has no GPU path | `compositor --gpucheck` |
 | 15 | `panels` | The docks exist, float and dock again | `compositor --panels` |
 | 16 | `scrub` | Dragging across a number field changes its value | `compositor --scrub` |
 | 17 | `stroke` | Painting and compositing timings on `samples/Demo.comp` | `compositor --stroke samples/Demo.comp <out.png>` |

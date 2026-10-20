@@ -15,10 +15,12 @@ GpuInfo gpuInfo()
     return info;
 }
 
-QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers)
+QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers,
+                            const QSize &tileSize)
 {
     Q_UNUSED(size);
     Q_UNUSED(layers);
+    Q_UNUSED(tileSize);
     return QImage();
 }
 
