@@ -1593,15 +1593,114 @@ int main(int argc, char *argv[])
                     folderWorst = qMax(folderWorst, qAbs(int(a[x]) - int(b[x])));
             }
         }
+        // Adjustment layers: what the GPU applies is a table sampled from the CPU's own adjustment
+        // code, so the two should agree by construction. Every kind a per-pixel table can carry is
+        // checked against `applyAdjustment` on the same canvas.
+        int adjustmentWorst = 0;
+        QString worstAdjustment;
+        {
+            const QSize canvasSize(48, 32);
+            QImage canvasPixels(canvasSize, QImage::Format_RGBA8888);
+            for (int y = 0; y < canvasSize.height(); ++y) {
+                for (int x = 0; x < canvasSize.width(); ++x) {
+                    canvasPixels.setPixelColor(
+                        x, y,
+                        QColor((x * 255) / canvasSize.width(), (y * 255) / canvasSize.height(),
+                               ((x + y) * 255) / (canvasSize.width() + canvasSize.height()), 255));
+                }
+            }
+
+            QVector<comp::Adjustment> adjustments;
+            {
+                comp::Adjustment adjustment;
+                adjustment.kind = comp::AdjustmentKind::Invert;
+                adjustments.append(adjustment);
+            }
+            {
+                comp::Adjustment adjustment;
+                adjustment.kind = comp::AdjustmentKind::Exposure;
+                adjustment.exposure.exposure = 0.5;
+                adjustments.append(adjustment);
+            }
+            {
+                comp::Adjustment adjustment;
+                adjustment.kind = comp::AdjustmentKind::Curves;
+                adjustment.curves = QVector<QVector<QPointF>>(4);
+                adjustment.curves[0] = { QPointF(0, 0), QPointF(128, 180), QPointF(255, 255) };
+                adjustments.append(adjustment);
+            }
+            {
+                comp::Adjustment adjustment;
+                adjustment.kind = comp::AdjustmentKind::ColorBalance;
+                adjustment.colorBalance.midCyanRed = 30;
+                adjustment.colorBalance.shadowYellowBlue = -20;
+                adjustment.colorBalance.preserveLuminosity = false;
+                adjustments.append(adjustment);
+            }
+            {
+                comp::Adjustment adjustment;
+                adjustment.kind = comp::AdjustmentKind::GradientMap;
+                adjustment.gradientShadows = comp::AdjustmentColor{ 0.1, 0.0, 0.3 };
+                adjustment.gradientHighlights = comp::AdjustmentColor{ 1.0, 0.9, 0.4 };
+                adjustments.append(adjustment);
+            }
+            {
+                comp::Adjustment adjustment;
+                adjustment.kind = comp::AdjustmentKind::BlackWhite;
+                adjustments.append(adjustment);
+            }
+
+            for (const comp::Adjustment &adjustment : adjustments) {
+                comp::GpuAdjustment luts;
+                const bool tabulated = comp::makeAdjustmentLuts(adjustment, &luts);
+                std::printf("adjustment %s: %s\n",
+                            qPrintable(comp::adjustmentKindName(adjustment.kind)),
+                            tabulated ? "a table" : "no table (needs a neighbourhood or a seed)");
+                if (!tabulated)
+                    continue;
+
+                QVector<comp::GpuLayer> stack;
+                comp::GpuLayer baseLayer;
+                baseLayer.pixels = canvasPixels;
+                baseLayer.offset = QPointF(0, 0);
+                stack.append(baseLayer);
+                comp::GpuLayer adjustmentLayer;
+                adjustmentLayer.offset = QPointF(0, 0);
+                adjustmentLayer.adjustment = luts;
+                stack.append(adjustmentLayer);
+
+                const QImage got = comp::compositeLayersOnGpu(canvasSize, stack);
+                QImage reference =
+                    canvasPixels.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+                comp::applyAdjustment(adjustment, reference, comp::AdjustmentContext());
+                reference = reference.convertToFormat(QImage::Format_RGBA8888);
+                if (got.isNull() || got.size() != reference.size())
+                    return 1;
+                for (int y = 0; y < reference.height(); ++y) {
+                    const uchar *a = reference.constScanLine(y);
+                    const uchar *b = got.constScanLine(y);
+                    for (int x = 0; x < reference.width() * 4; ++x) {
+                        const int difference = qAbs(int(a[x]) - int(b[x]));
+                        if (difference > adjustmentWorst) {
+                            adjustmentWorst = difference;
+                            worstAdjustment = comp::adjustmentKindName(adjustment.kind);
+                        }
+                    }
+                }
+            }
+        }
         const bool passed =
-            worst <= 1 && tiledWorst <= 1 && effectWorst <= 2 && stackWorst <= 2 && folderWorst <= 2;
-        std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d, effects %d%s, stack %d, folder %d\n",
+            worst <= 1 && tiledWorst <= 1 && effectWorst <= 2 && stackWorst <= 2 && folderWorst <= 2 && adjustmentWorst <= 1;
+        std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d, effects %d%s, stack %d, folder %d, adjust %d%s\n",
                     passed ? "ok" : "FAILED", qPrintable(info.backend), qPrintable(info.device), worst,
                     tiledWorst, effectWorst,
                     worstEffect.isEmpty()
                         ? ""
                         : qPrintable(QStringLiteral(" (") + worstEffect + QStringLiteral(")")),
-                    stackWorst, folderWorst);
+                    stackWorst, folderWorst, adjustmentWorst,
+                    worstAdjustment.isEmpty() ? ""
+                                              : qPrintable(QStringLiteral(" (") + worstAdjustment
+                                                            + QStringLiteral(")")));
         return passed ? 0 : 1;
     }
     if (argc >= 4 && QString::fromLocal8Bit(argv[1]) == QLatin1StringView("--distortcheck")) {

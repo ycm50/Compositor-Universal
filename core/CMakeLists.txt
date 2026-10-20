@@ -24,6 +24,7 @@ Types.cpp
   Psd.cpp
 ColorConvert.h
 GpuCanvas.h
+GpuCanvasLut.cpp
   PsdAdjustments.cpp
   Downsample.cpp
   Tiles.cpp

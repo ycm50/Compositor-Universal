@@ -196,6 +196,9 @@ struct Step {
     QRhiTexture *clipTexture = nullptr;
     QPointF clipOffset;   ///< Where the coverage picture sits, for the stack composite step.
     QSize clipSize;
+    int isAdjustment = 0;     ///< 1 when this entry maps the canvas through lookup tables.
+    int lutByLuminance = 0;   ///< 1 when the table is keyed by luminance rather than per channel.
+    int lutLayer = -1;        ///< Index in `layers` whose tables this step uses.
     int clearance = 0;    ///< 1 to clear this canvas before the dispatch (the start of a group).
 };
 
@@ -233,12 +236,28 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
     QVector<QRhiTexture *> maskTextures;
     QVector<QRhiTexture *> clipTextures;
     QVector<QRhiTexture *> coverageTextures;
+    QVector<QRhiTexture *> channelTables;
+    QVector<QRhiTexture *> luminanceTables;
     for (int index = 0; index < layers.size(); ++index) {
         const GpuLayer &layer = layers.at(index);
-        QRhiTexture *texture = rhi->newTexture(QRhiTexture::RGBA8, layer.pixels.size(), 1);
+        // An adjustment entry has no pixels of its own; the slot still needs a texture to bind.
+        const QSize pixelSize = layer.pixels.isNull() ? QSize(1, 1) : layer.pixels.size();
+        QRhiTexture *texture = rhi->newTexture(QRhiTexture::RGBA8, pixelSize, 1);
         if (!texture->create())
             return QImage();
         layerTextures.append(texture);
+
+        // The two tables an adjustment maps through, 256 wide and one tall.
+        QRhiTexture *channelTable = blank;
+        QRhiTexture *luminanceTable = blank;
+        if (layer.adjustment.active) {
+            channelTable = rhi->newTexture(QRhiTexture::RGBA8, QSize(256, 1), 1);
+            luminanceTable = rhi->newTexture(QRhiTexture::RGBA8, QSize(256, 1), 1);
+            if (!channelTable->create() || !luminanceTable->create())
+                return QImage();
+        }
+        channelTables.append(channelTable);
+        luminanceTables.append(luminanceTable);
 
         QRhiTexture *mask = blank;
         if (!layer.mask.isNull()) {
@@ -280,6 +299,20 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
     for (int index = 0; index < layers.size(); ++index) {
         if (handled.at(index) || layers.at(index).clipOf >= 0)
             continue;
+        if (layers.at(index).adjustment.active) {
+            const GpuLayer &layer = layers.at(index);
+            Step step;
+            step.canvas = 0;
+            step.layer = index;
+            step.isAdjustment = 1;
+            step.lutByLuminance = layer.adjustment.byLuminance ? 1 : 0;
+            step.lutLayer = index;
+            step.blend = int(layer.blend);
+            step.opacity = float(layer.opacity);
+            step.hasMask = layer.mask.isNull() ? 0 : 1;
+            steps.append(step);
+            continue;
+        }
         QVector<int> clipped;
         for (int other = index + 1; other < layers.size(); ++other) {
             if (layers.at(other).clipOf == index) {
@@ -381,6 +414,12 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             4, QRhiShaderResourceBinding::ComputeStage, written, 0));
         list.append(QRhiShaderResourceBinding::imageLoadStore(
             5, QRhiShaderResourceBinding::ComputeStage, other, 0));
+        QRhiTexture *channelTable = step.lutLayer >= 0 ? channelTables.at(step.lutLayer) : blank;
+        QRhiTexture *luminanceTable = step.lutLayer >= 0 ? luminanceTables.at(step.lutLayer) : blank;
+        list.append(QRhiShaderResourceBinding::sampledTexture(
+            6, QRhiShaderResourceBinding::ComputeStage, channelTable, sampler));
+        list.append(QRhiShaderResourceBinding::sampledTexture(
+            7, QRhiShaderResourceBinding::ComputeStage, luminanceTable, sampler));
         resources->setBindings(list.begin(), list.end());
         if (!resources->create())
             return QImage();
@@ -405,13 +444,19 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
 
     QRhiResourceUpdateBatch *updates = rhi->nextResourceUpdateBatch();
     for (int index = 0; index < layers.size(); ++index) {
-        updates->uploadTexture(layerTextures.at(index), asRgba(layers.at(index).pixels));
+        if (!layers.at(index).pixels.isNull())
+            updates->uploadTexture(layerTextures.at(index), asRgba(layers.at(index).pixels));
         if (maskTextures.at(index) != blank)
             updates->uploadTexture(maskTextures.at(index), asRgba(layers.at(index).mask));
         if (clipTextures.at(index) != blank)
             updates->uploadTexture(clipTextures.at(index), asRgba(layers.at(index).clipAlpha));
         if (coverageTextures.at(index) != blank)
             updates->uploadTexture(coverageTextures.at(index), coverageOf(layers.at(index).pixels));
+        if (channelTables.at(index) != blank) {
+            updates->uploadTexture(channelTables.at(index), asRgba(layers.at(index).adjustment.channelLut));
+            updates->uploadTexture(luminanceTables.at(index),
+                                   asRgba(layers.at(index).adjustment.luminanceLut));
+        }
     }
     for (int index = 0; index < steps.size(); ++index) {
         const Step &step = steps.at(index);
@@ -422,7 +467,9 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             qint32 hasMask;
             qint32 hasClip;
             qint32 sourceKind;
-            qint32 padding[3];
+            qint32 isAdjustment;
+            qint32 lutByLuminance;
+            qint32 padding1;
             float tileRect[4];
             float layerRect[4];
         } block{};
@@ -431,18 +478,26 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         block.hasMask = step.hasMask;
         block.hasClip = step.hasClip;
         block.sourceKind = step.sourceKind;
+        block.isAdjustment = step.isAdjustment;
+        block.lutByLuminance = step.lutByLuminance;
+        block.padding1 = 0;
         block.tileRect[0] = float(tile.x());
         block.tileRect[1] = float(tile.y());
         block.tileRect[2] = float(size.width());
         block.tileRect[3] = float(size.height());
         // A stack composite reads its coverage picture, which is the base layer's size, so the
         // rectangle it maps through has to be the base's rather than the whole tile.
-        const QSize layerSize = step.sourceKind == 1 ? step.clipSize
-                              : step.layer >= 0     ? layers.at(step.layer).pixels.size()
-                                                    : size;
-        const QPointF layerOffset = step.sourceKind == 1 ? step.clipOffset
-                                   : step.layer >= 0    ? layers.at(step.layer).offset
-                                                        : QPointF(0, 0);
+        // An adjustment reads the canvas itself, so its rectangle is the whole tile.
+        const QSize layerSize = step.isAdjustment == 1
+                                    ? size
+                                    : step.sourceKind == 1 ? step.clipSize
+                                    : step.layer >= 0      ? layers.at(step.layer).pixels.size()
+                                                           : size;
+        const QPointF layerOffset = step.isAdjustment == 1
+                                        ? QPointF(0, 0)
+                                        : step.sourceKind == 1 ? step.clipOffset
+                                        : step.layer >= 0      ? layers.at(step.layer).offset
+                                                               : QPointF(0, 0);
         block.layerRect[0] = float(layerOffset.x());
         block.layerRect[1] = float(layerOffset.y());
         block.layerRect[2] = float(layerSize.width());
@@ -486,6 +541,10 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             clipTextures.at(index)->destroy();
         if (coverageTextures.at(index) != blank)
             coverageTextures.at(index)->destroy();
+        if (channelTables.at(index) != blank) {
+            channelTables.at(index)->destroy();
+            luminanceTables.at(index)->destroy();
+        }
     }
     blank->destroy();
     sampler->destroy();
