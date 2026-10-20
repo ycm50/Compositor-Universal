@@ -168,7 +168,7 @@ Calibration 六原色、参数曲线四段、Color Mixer 八色、Color Grading�
 
 | 能力 | 实现 |
 |---|---|
-| 混合模式 | 着色器里按 `blend` 选 Normal / Multiply / Screen / Add 的公式，与 CPU 的 `blendChannel` 逐项一致 |
+| 混合模式 | **全部 24 种**都在着色器里：可分离的 20 种逐通道移植，Hue/Saturation/Color/Luminosity 四种不可分离的用 `setLuminance`/`setSaturation`/`clipColor` 照 CPU 实现；`Color Burn` 因除法带来 1 步舍入 |
 | 图层蒙版 | 再采一张蒙版纹理，乘到源 alpha 上 |
 | 剪贴的"可见范围" | 再采一张基底 alpha 纹理，同样乘到源 alpha 上（**注意**：这是"被基底形状裁剪"，不是原版"整个剪贴栈按基底模式一次性混合"的语义，后者仍在 CPU） |
 

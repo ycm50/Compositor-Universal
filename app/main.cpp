@@ -1330,25 +1330,21 @@ int main(int argc, char *argv[])
         }
         // One step of slack: the canvas is premultiplied while it is drawn and turned back into
         // straight alpha afterwards, which can round either way.
-        // Blend modes, masks and clipping all run in the same compute shader, so each is compared
-        // with the CPU doing the equivalent work. A mask or a clipping shape only ever multiplies the
-        // layer source alpha, so the reference is the same picture with that alpha applied first.
+        // Every blend mode, plus a mask and a clipping shape, each compared with the CPU doing the
+        // equivalent work. A mask or a clipping shape only ever multiplies the layer source alpha, so
+        // the reference is the same picture with that alpha applied first.
         int effectWorst = 0;
         QString worstEffect;
         struct EffectTest {
-            comp::BlendMode cpu;
-            comp::GpuLayer::Blend gpu;
+            comp::BlendMode mode;
             bool mask;
             bool clip;
-            const char *name;
         };
-        const EffectTest effects[] = {
-            { comp::BlendMode::Multiply, comp::GpuLayer::Blend::Multiply, false, false, "multiply" },
-            { comp::BlendMode::Screen, comp::GpuLayer::Blend::Screen, false, false, "screen" },
-            { comp::BlendMode::LinearDodge, comp::GpuLayer::Blend::Add, false, false, "add" },
-            { comp::BlendMode::Normal, comp::GpuLayer::Blend::Normal, true, false, "mask" },
-            { comp::BlendMode::Normal, comp::GpuLayer::Blend::Normal, false, true, "clip" },
-        };
+        QVector<EffectTest> effects;
+        for (int mode = 0; mode < comp::kBlendModeCount; ++mode)
+            effects.append({ comp::BlendMode(mode), false, false });
+        effects.append({ comp::BlendMode::Normal, true, false });
+        effects.append({ comp::BlendMode::Normal, false, true });
         for (const EffectTest &effect : effects) {
             const QSize canvasSize(64, 48);
             const QRect topRect(8, 6, 40, 30);
@@ -1380,7 +1376,7 @@ int main(int argc, char *argv[])
                 gpuLayer.pixels = pixels;
                 gpuLayer.offset = QPointF(rect.topLeft());
                 gpuLayer.opacity = 1.0;
-                gpuLayer.blend = at == 0 ? comp::GpuLayer::Blend::Normal : effect.gpu;
+                gpuLayer.blend = at == 0 ? comp::BlendMode::Normal : effect.mode;
                 if (at == 1 && effect.mask)
                     gpuLayer.mask = gate;
                 if (at == 1 && effect.clip)
@@ -1403,7 +1399,7 @@ int main(int argc, char *argv[])
                 layer.id = QUuid::createUuid();
                 layer.name = QStringLiteral("Effect layer");
                 layer.opacity = 1.0;
-                layer.blendMode = at == 0 ? comp::BlendMode::Normal : effect.cpu;
+                layer.blendMode = at == 0 ? comp::BlendMode::Normal : effect.mode;
                 layer.transform.origin = QPointF(rect.topLeft());
                 layer.transform.size = QSizeF(rect.size());
                 layer.imageFile = QStringLiteral("effect-layer.png");
@@ -1422,7 +1418,9 @@ int main(int argc, char *argv[])
                     const int difference = qAbs(int(a[x]) - int(b[x]));
                     if (difference > effectWorst) {
                         effectWorst = difference;
-                        worstEffect = QString::fromLatin1(effect.name);
+                        worstEffect = effect.mask ? QStringLiteral("mask")
+                                      : effect.clip ? QStringLiteral("clip")
+                                                    : comp::blendModeName(effect.mode);
                     }
                 }
             }

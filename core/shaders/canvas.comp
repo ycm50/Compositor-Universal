@@ -1,15 +1,19 @@
 #version 430
 
 // One layer composited over the canvas, one invocation per pixel. The canvas is a storage image, so
-// the invocation reads the pixel it is about to write and nothing else: no two invocations touch the
+// an invocation reads the pixel it is about to write and nothing else: no two invocations touch the
 // same place, which is what makes reading and writing one image safe here. Doing it this way avoids
 // needing two canvases to alternate between.
+//
+// Every blend mode of `core/Blend.cpp` is here, in the same order as `BlendMode`, with the same
+// formulas: the separable ones per channel, the four non-separable ones through luminance and
+// saturation the way the CPU does it.
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(std140, binding = 0) uniform LayerBlock
 {
     float opacity;
-    int blend;     // 0 Normal, 1 Multiply, 2 Screen, 3 Add
+    int blend;     // comp::BlendMode, 0..23
     int hasMask;   // 1 when a mask texture is bound
     int hasClip;   // 1 when a clipping alpha texture is bound
     // Rectangles in document pixels: xy is the corner, zw the size.
@@ -21,6 +25,139 @@ layout(binding = 1) uniform sampler2D layerTexture;
 layout(binding = 2) uniform sampler2D maskTexture;
 layout(binding = 3) uniform sampler2D clipTexture;
 layout(binding = 4, rgba8) uniform image2D canvasImage;
+
+const float kEpsilon = 1e-9;
+
+float luminance(vec3 c) { return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; }
+
+vec3 clipColor(vec3 color)
+{
+    const float lum = luminance(color);
+    const float low = min(min(color.r, color.g), color.b);
+    const float high = max(max(color.r, color.g), color.b);
+    if (low < 0.0) {
+        const float denominator = lum - low;
+        if (abs(denominator) > kEpsilon)
+            color = lum + (color - lum) * lum / denominator;
+    }
+    if (high > 1.0) {
+        const float denominator = high - lum;
+        if (abs(denominator) > kEpsilon)
+            color = lum + (color - lum) * (1.0 - lum) / denominator;
+    }
+    return color;
+}
+
+vec3 setLuminance(vec3 color, float lum)
+{
+    return clipColor(color + (lum - luminance(color)));
+}
+
+float saturationOf(vec3 t) { return max(max(t.r, t.g), t.b) - min(min(t.r, t.g), t.b); }
+
+// Every channel moved to the requested saturation, keeping their order and the middle one in place.
+// Plain arrays rather than a vector: the HLSL compiler refuses a dynamic index on a vector used as an
+// l-value, and this has to build for Direct 3D as well.
+vec3 setSaturation(vec3 color, float sat)
+{
+    float channel[3] = float[3](color.r, color.g, color.b);
+    int smallest = 0;
+    int middle = 1;
+    int largest = 2;
+    // Sort three by hand; there are only three and GLSL has no sort.
+    if (channel[0] > channel[1]) {
+        smallest = 1;
+        largest = 0;
+    }
+    if (channel[2] > channel[largest]) {
+        middle = largest;
+        largest = 2;
+    } else if (channel[2] < channel[smallest]) {
+        middle = smallest;
+        smallest = 2;
+    } else {
+        middle = 2;
+    }
+    if (middle == largest)
+        middle = 3 - smallest - largest;
+
+    float result[3] = float[3](channel[0], channel[1], channel[2]);
+    if (channel[largest] - channel[smallest] > kEpsilon) {
+        result[middle] = (channel[middle] - channel[smallest]) * sat / (channel[largest] - channel[smallest]);
+        result[largest] = sat;
+    } else {
+        result[middle] = 0.0;
+        result[largest] = 0.0;
+    }
+    result[smallest] = 0.0;
+    return vec3(result[0], result[1], result[2]);
+}
+
+// --- Separable modes ------------------------------------------------------------------
+
+float colorBurn(float cb, float cs)
+{
+    if (cb >= 1.0) return 1.0;
+    if (cs <= 0.0) return 0.0;
+    return 1.0 - min(1.0, (1.0 - cb) / cs);
+}
+
+float colorDodge(float cb, float cs)
+{
+    if (cb <= 0.0) return 0.0;
+    if (cs >= 1.0) return 1.0;
+    return min(1.0, cb / (1.0 - cs));
+}
+
+float softLight(float cb, float cs)
+{
+    if (cs <= 0.5)
+        return cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb);
+    const float d = cb <= 0.25 ? ((16.0 * cb - 12.0) * cb + 4.0) * cb : sqrt(cb);
+    return cb + (2.0 * cs - 1.0) * (d - cb);
+}
+
+float blendOneChannel(int mode, float cb, float cs)
+{
+    if (mode == 1) return min(cb, cs);                                  // Darken
+    if (mode == 2) return cb * cs;                                      // Multiply
+    if (mode == 3) return colorBurn(cb, cs);                            // ColorBurn
+    if (mode == 4) return max(0.0, cb + cs - 1.0);                      // LinearBurn
+    if (mode == 5) return max(cb, cs);                                  // Lighten
+    if (mode == 6) return cb + cs - cb * cs;                            // Screen
+    if (mode == 7) return colorDodge(cb, cs);                           // ColorDodge
+    if (mode == 8) return min(1.0, cb + cs);                            // LinearDodge
+    if (mode == 9) return cb <= 0.5 ? 2.0 * cb * cs                    // Overlay
+                                    : 1.0 - 2.0 * (1.0 - cb) * (1.0 - cs);
+    if (mode == 10) return softLight(cb, cs);                           // SoftLight
+    if (mode == 11) return cs <= 0.5 ? 2.0 * cb * cs                    // HardLight
+                                     : 1.0 - 2.0 * (1.0 - cb) * (1.0 - cs);
+    if (mode == 12) return cs <= 0.5 ? colorBurn(cb, 2.0 * cs)          // VividLight
+                                     : colorDodge(cb, 2.0 * cs - 1.0);
+    if (mode == 13) return clamp(cb + 2.0 * cs - 1.0, 0.0, 1.0);        // LinearLight
+    if (mode == 14) return cs <= 0.5 ? min(cb, 2.0 * cs)                // PinLight
+                                     : max(cb, 2.0 * cs - 1.0);
+    if (mode == 15) return cb + cs >= 1.0 ? 1.0 : 0.0;                  // HardMix
+    if (mode == 16) return abs(cb - cs);                                // Difference
+    if (mode == 17) return cb + cs - 2.0 * cb * cs;                     // Exclusion
+    if (mode == 18) return max(0.0, cb - cs);                           // Subtract
+    if (mode == 19) return cb <= 0.0 ? 0.0 : (cs <= 0.0 ? 1.0 : min(1.0, cb / cs)); // Divide
+    return cs;                                                          // Normal
+}
+
+vec3 blendedColor(int mode, vec3 cb, vec3 cs)
+{
+    if (mode >= 20) {
+        // Hue, Saturation, Color and Luminosity: the four that need all three channels together.
+        const float backdropLuminance = luminance(cb);
+        if (mode == 20) return setLuminance(setSaturation(cs, saturationOf(cb)), backdropLuminance);
+        if (mode == 21) return setLuminance(setSaturation(cb, saturationOf(cs)), backdropLuminance);
+        if (mode == 22) return setLuminance(cs, backdropLuminance);
+        return setLuminance(cb, luminance(cs));
+    }
+    return vec3(blendOneChannel(mode, cb.r, cs.r), blendOneChannel(mode, cb.g, cs.g),
+                blendOneChannel(mode, cb.b, cs.b));
+}
 
 void main()
 {
@@ -48,21 +185,14 @@ void main()
     const vec3 baseColor = baseAlpha > 0.0 ? base.rgb / baseAlpha : vec3(0.0);
     const vec3 sourceColor = source.rgb;
 
-    vec3 blended = sourceColor;
-    if (blend == 1)
-        blended = sourceColor * baseColor;
-    else if (blend == 2)
-        blended = sourceColor + baseColor - sourceColor * baseColor;
-    else if (blend == 3)
-        blended = min(sourceColor + baseColor, vec3(1.0));
-
     // A blend function only sees the part of the canvas that is there; the rest is the source. Then
     // the source goes over the canvas with straight alpha.
+    const vec3 blended = clamp(blendedColor(blend, clamp(baseColor, 0.0, 1.0), clamp(sourceColor, 0.0, 1.0)), 0.0, 1.0);
     const vec3 mixed = mix(sourceColor, blended, baseAlpha);
     const float outAlpha = sourceAlpha + baseAlpha * (1.0 - sourceAlpha);
     const vec3 outColor =
         outAlpha > 0.0
             ? (sourceAlpha * mixed + baseAlpha * baseColor * (1.0 - sourceAlpha)) / outAlpha
             : vec3(0.0);
-    imageStore(canvasImage, local, vec4(outColor * outAlpha, outAlpha));
+    imageStore(canvasImage, local, vec4(clamp(outColor, 0.0, 1.0) * outAlpha, outAlpha));
 }

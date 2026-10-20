@@ -245,7 +245,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             float layerRect[4];
         } block{};
         block.opacity = float(layer.opacity);
-        block.blend = qint32(layer.blend);
+        block.blend = qint32(int(layer.blend));
         block.hasMask = layer.mask.isNull() ? 0 : 1;
         block.hasClip = layer.clipAlpha.isNull() ? 0 : 1;
         block.tileRect[0] = float(tile.x());

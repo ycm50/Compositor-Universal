@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Types.h"
+
 #include <QImage>
 #include <QPointF>
 #include <QString>
@@ -31,8 +33,8 @@ struct GpuLayer {
     double opacity = 1.0;
     /// How the layer mixes with what is under it. Only these are handled on the GPU; anything else
     /// falls back to Normal.
-    enum class Blend { Normal, Multiply, Screen, Add };
-    Blend blend = Blend::Normal;
+    /// How the layer mixes with what is under it: every mode of `BlendMode`, the way the CPU does it.
+    BlendMode blend = BlendMode::Normal;
     /// Coverage for this layer, the same size as `pixels`. Empty means fully covered.
     QImage mask;
     /// The alpha of the layer a clipped layer hangs from, the same size as `pixels`. Empty means the
