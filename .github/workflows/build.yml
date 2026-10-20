@@ -1,0 +1,99 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows (MSVC)
+            os: windows-latest
+            generator: ""
+            configure: -DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR
+            env: ""
+          - name: macOS
+            os: macos-14
+            generator: ""
+            configure: -DCMAKE_PREFIX_PATH=${{ env.QT_ROOT_DIR }}
+            env: ""
+          - name: Linux
+            os: ubuntu-24.04
+            generator: ""
+            configure: -DCMAKE_PREFIX_PATH=${{ env.QT_ROOT_DIR }}
+            env: "QT_QPA_PLATFORM=offscreen"
+
+    env:
+      QT_VERSION: 6.7.2
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          cache: true
+          modules: ""
+
+      - name: Install Ninja
+        uses: seanmiddleditch/gha-setup-ninja@v5
+
+      - name: Configure
+        shell: bash
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_TESTING=ON \
+            -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+
+      - name: Build
+        shell: bash
+        run: cmake --build build
+
+      - name: Core purity check
+        shell: bash
+        run: cmake --build build --target core_purity
+
+      - name: Test
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure
+
+      # Baselines are per platform (tests/golden/<platform>/...), because font rasterization
+      # differs. A platform that has no baseline yet fails here on purpose rather than recording
+      # one on the fly: a baseline created by CI would bless whatever CI happened to draw. Record
+      # it once on a quiet machine with `python tools/golden_test.py --record` and commit it.
+      # The tolerance covers the small differences between Qt/FreeType builds of the same platform.
+      - name: Golden image
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python3 tools/golden_test.py --tolerance ${{ matrix.name == 'Linux' && 0 || 2 }}
+          python3 tools/golden_scenes.py --tolerance ${{ matrix.name == 'Linux' && 0 || 2 }}
+
+      - name: Render the sample
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          ./build/make_sample samples
+          # The same document must render to the same pixels on every platform that has the
+          # same Qt and FreeType/HarfBuzz versions; the hash is recorded to compare across runs.
+          ./build/compositor --render samples/Demo.comp samples/Demo.png
+          python3 -c "import hashlib,sys;print(hashlib.sha256(open('samples/Demo.png','rb').read()).hexdigest())" | tee render-hash.txt
+
+      - name: Keep the render hash
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-hash-${{ matrix.name }}
+          path: |
+            render-hash.txt
+            samples/Demo.png

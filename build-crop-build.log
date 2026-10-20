@@ -1,0 +1,148 @@
+[1/90] core/ purity: no Qt Widgets/QML, no platform ifdefs
+-- core/ purity: 134 files clean
+[2/90] Automatic MOC and UIC for target comp_core
+[3/90] Building CXX object core/CMakeFiles/comp_core.dir/comp_core_autogen/mocs_compilation.cpp.obj
+[4/90] Building CXX object core/CMakeFiles/comp_core.dir/Histogram.cpp.obj
+[5/90] Building CXX object core/CMakeFiles/comp_core.dir/Geometry.cpp.obj
+[6/90] Building CXX object core/CMakeFiles/comp_core.dir/RawOptics.cpp.obj
+[7/90] Building CXX object core/CMakeFiles/comp_core.dir/Types.cpp.obj
+[8/90] Building CXX object core/CMakeFiles/comp_core.dir/BlurBrush.cpp.obj
+[9/90] Building CXX object core/CMakeFiles/comp_core.dir/RawEffects.cpp.obj
+[10/90] Building CXX object core/CMakeFiles/comp_core.dir/RawPreview.cpp.obj
+[11/90] Building CXX object core/CMakeFiles/comp_core.dir/Blend.cpp.obj
+[12/90] Building CXX object core/CMakeFiles/comp_core.dir/PixelFilters.cpp.obj
+[13/90] Building CXX object core/CMakeFiles/comp_core.dir/TabLayout.cpp.obj
+[14/90] Building CXX object core/CMakeFiles/comp_core.dir/Surface.cpp.obj
+[15/90] Building CXX object core/CMakeFiles/comp_core.dir/Curve.cpp.obj
+[16/90] Building CXX object core/CMakeFiles/comp_core.dir/RawDetail.cpp.obj
+[17/90] Building CXX object core/CMakeFiles/comp_core.dir/Scopes.cpp.obj
+[18/90] Building CXX object core/CMakeFiles/comp_core.dir/PsdText.cpp.obj
+[19/90] Building CXX object core/CMakeFiles/comp_core.dir/Downsample.cpp.obj
+[20/90] Building CXX object core/CMakeFiles/comp_core.dir/Tiles.cpp.obj
+[21/90] Building CXX object core/CMakeFiles/comp_core.dir/Thumbnail.cpp.obj
+[22/90] Building CXX object core/CMakeFiles/comp_core.dir/Sliders.cpp.obj
+[23/90] Building CXX object core/CMakeFiles/comp_core.dir/EngineData.cpp.obj
+[24/90] Building CXX object core/CMakeFiles/comp_core.dir/ColorPicker.cpp.obj
+[25/90] Building CXX object core/CMakeFiles/comp_core.dir/SmartEdit.cpp.obj
+[26/90] Building CXX object core/CMakeFiles/comp_core.dir/PsdDescriptor.cpp.obj
+[27/90] Building CXX object core/CMakeFiles/comp_core.dir/Brush.cpp.obj
+[28/90] Building CXX object core/CMakeFiles/comp_core.dir/Search.cpp.obj
+[29/90] Building CXX object core/CMakeFiles/comp_core.dir/Wand.cpp.obj
+[30/90] Building CXX object core/CMakeFiles/comp_core.dir/RawShadows.cpp.obj
+[31/90] Building CXX object core/CMakeFiles/comp_core.dir/RawTables.cpp.obj
+[32/90] Building CXX object core/CMakeFiles/comp_core.dir/Selection.cpp.obj
+[33/90] Building CXX object core/CMakeFiles/comp_core.dir/PsdVector.cpp.obj
+[34/90] Building CXX object core/CMakeFiles/comp_core.dir/Heal.cpp.obj
+[35/90] Building CXX object core/CMakeFiles/comp_core.dir/PsdAdjustments.cpp.obj
+[36/90] Building CXX object core/CMakeFiles/comp_core.dir/Gradient.cpp.obj
+[37/90] Building CXX object core/CMakeFiles/comp_core.dir/Clone.cpp.obj
+[38/90] Building CXX object core/CMakeFiles/comp_core.dir/Smudge.cpp.obj
+[39/90] Building CXX object core/CMakeFiles/comp_core.dir/History.cpp.obj
+[40/90] Building CXX object core/CMakeFiles/comp_core.dir/Effects.cpp.obj
+[41/90] Building C object core/CMakeFiles/comp_core.dir/kernels/LevelsPixels.c.obj
+[42/90] Building CXX object core/CMakeFiles/comp_core.dir/Filters.cpp.obj
+[43/90] Building CXX object core/CMakeFiles/comp_core.dir/DeepLayer.cpp.obj
+[44/90] Building C object core/CMakeFiles/comp_core.dir/kernels/AdjustPixels.c.obj
+[45/90] Building CXX object core/CMakeFiles/comp_core.dir/Snap.cpp.obj
+[46/90] Building C object core/CMakeFiles/comp_core.dir/kernels/NoisePixels.c.obj
+[47/90] Building C object core/CMakeFiles/comp_core.dir/kernels/LensPixels.c.obj
+[48/90] Building CXX object core/CMakeFiles/comp_core.dir/CompPackage.cpp.obj
+[49/90] Building C object core/CMakeFiles/comp_core.dir/kernels/Inflate.c.obj
+[50/90] Building CXX object core/CMakeFiles/comp_core.dir/Edits.cpp.obj
+A:/Downloads/Compositor/universal/core/Edits.cpp: In function 'bool comp::trimToContent(Project&, QString*)':
+A:/Downloads/Compositor/universal/core/Edits.cpp:155:26: warning: variable 'inverse' set but not used [-Wunused-but-set-variable=]
+  155 |         const QTransform inverse = layer.transform.localToDocument().inverted(&invertible);
+      |                          ^~~~~~~
+A:/Downloads/Compositor/universal/core/Edits.cpp: In function 'void comp::flipLayer(LayerRecord&, QImage&, bool)':
+A:/Downloads/Compositor/universal/core/Edits.cpp:189:29: warning: 'QImage QImage::mirrored(bool, bool) const &' is deprecated: Use flipped(Qt::Orientations) instead [-Wdeprecated-declarations]
+  189 |     pixels = pixels.mirrored(horizontal, !horizontal);
+      |              ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+In file included from A:/msys64/ucrt64/include/qt6/QtGui/QImage:1,
+                 from A:/Downloads/Compositor/universal/core/CompPackage.h:13,
+                 from A:/Downloads/Compositor/universal/core/Edits.h:10,
+                 from A:/Downloads/Compositor/universal/core/Edits.cpp:1:
+A:/msys64/ucrt64/include/qt6/QtGui/qimage.h:220:26: note: declared here
+  220 |     [[nodiscard]] QImage mirrored(bool horizontally = false, bool vertically = true) const &
+      |                          ^~~~~~~~
+A:/Downloads/Compositor/universal/core/Edits.cpp: In function 'void comp::flipLayerPixels(Project&, QUuid, bool)':
+A:/Downloads/Compositor/universal/core/Edits.cpp:204:31: warning: 'QImage QImage::mirrored(bool, bool) const &' is deprecated: Use flipped(Qt::Orientations) instead [-Wdeprecated-declarations]
+  204 |         *deep = deep->mirrored(horizontal, !horizontal);
+      |                 ~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+A:/msys64/ucrt64/include/qt6/QtGui/qimage.h:220:26: note: declared here
+  220 |     [[nodiscard]] QImage mirrored(bool horizontally = false, bool vertically = true) const &
+      |                          ^~~~~~~~
+A:/Downloads/Compositor/universal/core/Edits.cpp: In function 'void comp::flipCanvas(Project&, bool)':
+A:/Downloads/Compositor/universal/core/Edits.cpp:211:37: warning: 'QImage QImage::mirrored(bool, bool) const &' is deprecated: Use flipped(Qt::Orientations) instead [-Wdeprecated-declarations]
+  211 |             *found = found->mirrored(horizontal, !horizontal);
+      |                      ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+A:/msys64/ucrt64/include/qt6/QtGui/qimage.h:220:26: note: declared here
+  220 |     [[nodiscard]] QImage mirrored(bool horizontally = false, bool vertically = true) const &
+      |                          ^~~~~~~~
+A:/Downloads/Compositor/universal/core/Edits.cpp:214:35: warning: 'QImage QImage::mirrored(bool, bool) const &' is deprecated: Use flipped(Qt::Orientations) instead [-Wdeprecated-declarations]
+  214 |             *deep = deep->mirrored(horizontal, !horizontal);
+      |                     ~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+A:/msys64/ucrt64/include/qt6/QtGui/qimage.h:220:26: note: declared here
+  220 |     [[nodiscard]] QImage mirrored(bool horizontally = false, bool vertically = true) const &
+      |                          ^~~~~~~~
+A:/Downloads/Compositor/universal/core/Edits.cpp:226:37: warning: 'QImage QImage::mirrored(bool, bool) const &' is deprecated: Use flipped(Qt::Orientations) instead [-Wdeprecated-declarations]
+  226 |             *found = found->mirrored(horizontal, !horizontal);
+      |                      ~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+A:/msys64/ucrt64/include/qt6/QtGui/qimage.h:220:26: note: declared here
+  220 |     [[nodiscard]] QImage mirrored(bool horizontally = false, bool vertically = true) const &
+      |                          ^~~~~~~~
+[51/90] Building C object core/CMakeFiles/comp_core.dir/kernels/WandPixels.c.obj
+[52/90] Building CXX object core/CMakeFiles/comp_core.dir/Shortcuts.cpp.obj
+[53/90] Building C object core/CMakeFiles/comp_core.dir/kernels/HealPixels.c.obj
+[54/90] Building C object core/CMakeFiles/comp_core.dir/kernels/DeepPixels.c.obj
+[55/90] Building C object core/CMakeFiles/comp_core.dir/kernels/PatchPixels.c.obj
+[56/90] Building C object core/CMakeFiles/comp_core.dir/kernels/DitherPixels.c.obj
+[57/90] Building CXX object core/CMakeFiles/comp_core.dir/Masks.cpp.obj
+[58/90] Building CXX object core/CMakeFiles/comp_core.dir/Cmyk.cpp.obj
+[59/90] Building CXX object core/CMakeFiles/comp_core.dir/Handles.cpp.obj
+[60/90] Building CXX object core/CMakeFiles/comp_core.dir/Shapes.cpp.obj
+[61/90] Building CXX object core/CMakeFiles/comp_core.dir/Raw.cpp.obj
+A:/Downloads/Compositor/universal/core/Raw.cpp:203:6: warning: 'void comp::{anonymous}::kelvinGains(double, double*, double*, double*)' defined but not used [-Wunused-function]
+  203 | void kelvinGains(double kelvin, double *red, double *green, double *blue)
+      |      ^~~~~~~~~~~
+[62/90] Building CXX object core/CMakeFiles/comp_core.dir/Pixels.cpp.obj
+[63/90] Building CXX object core/CMakeFiles/comp_core.dir/Exr.cpp.obj
+[64/90] Building CXX object core/CMakeFiles/comp_core.dir/Adjustment.cpp.obj
+[65/90] Building CXX object core/CMakeFiles/comp_core.dir/Compositor.cpp.obj
+[66/90] Building CXX object core/CMakeFiles/comp_core.dir/Clipboard.cpp.obj
+[67/90] Building CXX object core/CMakeFiles/comp_core.dir/Text.cpp.obj
+[68/90] Building CXX object core/CMakeFiles/comp_core.dir/Project.cpp.obj
+[69/90] Building CXX object core/CMakeFiles/comp_core.dir/Layers.cpp.obj
+[70/90] Building CXX object core/CMakeFiles/comp_core.dir/Psd.cpp.obj
+[71/90] Linking CXX static library core\libcomp_core.a
+[72/90] Automatic MOC and UIC for target make_sample
+[73/90] Automatic MOC and UIC for target make_scenes
+[74/90] Building CXX object tools/CMakeFiles/make_sample.dir/make_sample_autogen/mocs_compilation.cpp.obj
+[75/90] Building CXX object tools/CMakeFiles/make_scenes.dir/make_scenes_autogen/mocs_compilation.cpp.obj
+[76/90] Automatic MOC and UIC for target compositor
+[77/90] Building CXX object app/CMakeFiles/compositor.dir/ScrubSpinBox.cpp.obj
+[78/90] Building CXX object app/CMakeFiles/compositor.dir/TitleBar.cpp.obj
+[79/90] Building CXX object app/CMakeFiles/compositor.dir/CanvasView.cpp.obj
+FAILED: [code=1] app/CMakeFiles/compositor.dir/CanvasView.cpp.obj 
+A:\msys64\ucrt64\bin\c++.exe -DMINGW_HAS_SECURE_API=1 -DQT_CORE_LIB -DQT_GUI_LIB -DQT_NO_DEBUG -DQT_WIDGETS_LIB -DUNICODE -DWIN32 -DWIN64 -D_ENABLE_EXTENDED_ALIGNED_STORAGE -D_UNICODE -D_WIN64 -IA:/Downloads/Compositor/universal/build-crop/app/compositor_autogen/include -IA:/Downloads/Compositor/universal/core -isystem A:/msys64/ucrt64/include/qt6/QtCore -isystem A:/msys64/ucrt64/include/qt6 -isystem A:/msys64/ucrt64/share/qt6/mkspecs/win32-g++ -isystem A:/msys64/ucrt64/include/qt6/QtGui -isystem A:/msys64/ucrt64/include/qt6/QtWidgets -O2 -g -DNDEBUG -std=c++20 -Wall -Wextra -Wno-unused-parameter -MD -MT app/CMakeFiles/compositor.dir/CanvasView.cpp.obj -MF app\CMakeFiles\compositor.dir\CanvasView.cpp.obj.d -o app/CMakeFiles/compositor.dir/CanvasView.cpp.obj -c A:/Downloads/Compositor/universal/app/CanvasView.cpp
+A:/Downloads/Compositor/universal/app/CanvasView.cpp: In constructor 'CanvasView::CanvasView(QWidget*)':
+A:/Downloads/Compositor/universal/app/CanvasView.cpp:102:64: error: 'advanceSelectionAnts' is not a member of 'CanvasView'
+  102 |     connect(&m_antsTimer, &QTimer::timeout, this, &CanvasView::advanceSelectionAnts);
+      |                                                                ^~~~~~~~~~~~~~~~~~~~
+A:/Downloads/Compositor/universal/app/CanvasView.cpp: At global scope:
+A:/Downloads/Compositor/universal/app/CanvasView.cpp:607:6: error: no declaration matches 'void CanvasView::advanceSelectionAnts()'
+  607 | void CanvasView::advanceSelectionAnts()
+      |      ^~~~~~~~~~
+A:/Downloads/Compositor/universal/app/CanvasView.cpp:607:6: note: no functions named 'void CanvasView::advanceSelectionAnts()'
+In file included from A:/Downloads/Compositor/universal/app/CanvasView.cpp:1:
+A:/Downloads/Compositor/universal/app/CanvasView.h:18:7: note: 'class CanvasView' defined here
+   18 | class CanvasView : public QWidget {
+      |       ^~~~~~~~~~
+[80/90] Building CXX object app/CMakeFiles/compositor.dir/CommandPalette.cpp.obj
+[81/90] Building CXX object app/CMakeFiles/compositor.dir/ShortcutDialog.cpp.obj
+[82/90] Building CXX object tools/CMakeFiles/make_sample.dir/make_sample.cpp.obj
+[83/90] Building CXX object tools/CMakeFiles/make_scenes.dir/make_scenes.cpp.obj
+[84/90] Building CXX object app/CMakeFiles/compositor.dir/compositor_autogen/mocs_compilation.cpp.obj
+[85/90] Building CXX object app/CMakeFiles/compositor.dir/RawDevelopDialog.cpp.obj
+[86/90] Building CXX object app/CMakeFiles/compositor.dir/main.cpp.obj
+[87/90] Building CXX object app/CMakeFiles/compositor.dir/MainWindow.cpp.obj
+ninja: build stopped: subcommand failed.

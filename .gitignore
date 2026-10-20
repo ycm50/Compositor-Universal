@@ -1,0 +1,4 @@
+build*/
+core_tests_output/
+CMakeUserPresets.json
+*.user

@@ -1,0 +1,233 @@
+{
+    "activeLayerID": "69653DEF-DCE7-4974-9C39-A9418CFAA7A3",
+    "colorSpace": "sRGB",
+    "documentID": "1D49FE38-1D03-47EF-98DE-25167982BAEB",
+    "format": "com.compositor.project",
+    "height": 800,
+    "layers": [
+        {
+            "blendMode": "Normal",
+            "id": "DD645383-6908-4F26-8B29-1FAD46208750",
+            "imageFile": "DD645383-6908-4F26-8B29-1FAD46208750.png",
+            "isVisible": true,
+            "maskEnabled": false,
+            "maskFile": "DD645383-6908-4F26-8B29-1FAD46208750.mask.png",
+            "name": "Gradient",
+            "opacity": 1,
+            "transform": {
+                "flipX": false,
+                "flipY": false,
+                "origin": {
+                    "x": 0,
+                    "y": 0
+                },
+                "rotation": 0,
+                "sampling": "High quality",
+                "size": {
+                    "height": 800,
+                    "width": 1200
+                }
+            }
+        },
+        {
+            "blendMode": "Normal",
+            "id": "0335FCED-9DE6-4357-8120-DC5142134F52",
+            "isGroup": true,
+            "isVisible": true,
+            "name": "Decoration",
+            "opacity": 0.85,
+            "transform": {
+                "flipX": false,
+                "flipY": false,
+                "origin": {
+                    "x": 0,
+                    "y": 0
+                },
+                "rotation": 0,
+                "sampling": "High quality",
+                "size": {
+                    "height": 800,
+                    "width": 1200
+                }
+            }
+        },
+        {
+            "blendMode": "Screen",
+            "id": "69653DEF-DCE7-4974-9C39-A9418CFAA7A3",
+            "imageFile": "69653DEF-DCE7-4974-9C39-A9418CFAA7A3.png",
+            "isVisible": true,
+            "name": "Glow",
+            "opacity": 0.9,
+            "parentID": "0335FCED-9DE6-4357-8120-DC5142134F52",
+            "transform": {
+                "flipX": false,
+                "flipY": false,
+                "origin": {
+                    "x": 360,
+                    "y": 160
+                },
+                "rotation": 0,
+                "sampling": "High quality",
+                "size": {
+                    "height": 620,
+                    "width": 620
+                }
+            }
+        },
+        {
+            "blendMode": "Overlay",
+            "id": "E9D1B07F-18C2-40C2-A519-D2C1451DC51A",
+            "imageFile": "E9D1B07F-18C2-40C2-A519-D2C1451DC51A.png",
+            "isVisible": true,
+            "name": "Ribbon",
+            "opacity": 1,
+            "parentID": "0335FCED-9DE6-4357-8120-DC5142134F52",
+            "transform": {
+                "flipX": false,
+                "flipY": false,
+                "origin": {
+                    "x": 120,
+                    "y": 520
+                },
+                "rotation": 0,
+                "sampling": "High quality",
+                "size": {
+                    "height": 190,
+                    "width": 940
+                }
+            }
+        },
+        {
+            "blendMode": "Linear Dodge (Add)",
+            "id": "CB452AA6-D57B-48E2-826B-E1EBB3A8B411",
+            "imageFile": "CB452AA6-D57B-48E2-826B-E1EBB3A8B411.png",
+            "isVisible": true,
+            "maskSourceID": "E9D1B07F-18C2-40C2-A519-D2C1451DC51A",
+            "name": "Ribbon Stripes",
+            "opacity": 1,
+            "parentID": "0335FCED-9DE6-4357-8120-DC5142134F52",
+            "transform": {
+                "flipX": false,
+                "flipY": false,
+                "origin": {
+                    "x": 120,
+                    "y": 520
+                },
+                "rotation": 0,
+                "sampling": "High quality",
+                "size": {
+                    "height": 190,
+                    "width": 940
+                }
+            }
+        },
+        {
+            "blendMode": "Normal",
+            "effects": {
+                "shadow": {
+                    "angle": 90,
+                    "blue": 0.02,
+                    "blur": 18,
+                    "distance": 14,
+                    "green": 0.05,
+                    "opacity": 0.6,
+                    "red": 0.1
+                },
+                "stroke": {
+                    "blue": 0.2,
+                    "green": 0.35,
+                    "inside": false,
+                    "opacity": 0.9,
+                    "red": 0.85,
+                    "size": 6
+                }
+            },
+            "id": "433F0D77-1418-4249-B7FF-693470B2AA91",
+            "imageFile": "433F0D77-1418-4249-B7FF-693470B2AA91.png",
+            "isVisible": true,
+            "name": "Badge",
+            "opacity": 1,
+            "transform": {
+                "flipX": false,
+                "flipY": false,
+                "origin": {
+                    "x": 900,
+                    "y": 100
+                },
+                "rotation": 0,
+                "sampling": "High quality",
+                "size": {
+                    "height": 180,
+                    "width": 180
+                }
+            }
+        },
+        {
+            "blendMode": "Normal",
+            "id": "637BF3D8-967D-4078-BAAB-3E405E49A8B5",
+            "imageFile": "637BF3D8-967D-4078-BAAB-3E405E49A8B5.png",
+            "isVisible": true,
+            "name": "Brush Work",
+            "opacity": 1,
+            "transform": {
+                "flipX": false,
+                "flipY": false,
+                "origin": {
+                    "x": 0,
+                    "y": 0
+                },
+                "rotation": 0,
+                "sampling": "High quality",
+                "size": {
+                    "height": 800,
+                    "width": 1200
+                }
+            }
+        },
+        {
+            "adjustment": {
+                "kind": "Levels",
+                "levels": {
+                    "channel": "RGB",
+                    "ranges": [
+                        {
+                            "black": 24,
+                            "gamma": 1,
+                            "outputBlack": 0,
+                            "outputWhite": 255,
+                            "white": 232
+                        },
+                        {
+                        },
+                        {
+                        },
+                        {
+                        }
+                    ]
+                }
+            },
+            "blendMode": "Normal",
+            "id": "B4014360-FB93-4FC1-956B-B8C3B0621EAC",
+            "isVisible": true,
+            "name": "Levels 1",
+            "opacity": 1,
+            "transform": {
+                "flipX": false,
+                "flipY": false,
+                "origin": {
+                    "x": 0,
+                    "y": 0
+                },
+                "rotation": 0,
+                "sampling": "High quality",
+                "size": {
+                    "height": 800,
+                    "width": 1200
+                }
+            }
+        }
+    ],
+    "resolution": 144,
+    "version": 14,
+    "width": 1200
+}

@@ -1,0 +1,42 @@
+#pragma once
+
+#include <QImage>
+#include <QPointF>
+#include <QString>
+#include <QVector>
+
+namespace comp {
+
+/// What the GPU side of this build can do, and what it found on this machine. Two files implement
+/// everything below and CMake compiles one of them: `GpuCanvasRhi.cpp` when Qt's RHI and a Vulkan
+/// loader are both present, `GpuCanvasNone.cpp` otherwise. No shared source needs a feature macro.
+struct GpuInfo {
+    bool available = false;
+    /// Which graphics API the backend would use, for the log and the report ("vulkan", "d3d11", ...).
+    QString backend;
+    /// The adapter's name as the driver reports it.
+    QString device;
+    /// Why the GPU path is not available, in words a person can act on.
+    QString reason;
+};
+
+/// Probes the machine. Cheap enough to call once at startup, and it caches its answer.
+GpuInfo gpuInfo();
+
+/// One layer for the GPU compositor: its pixels and where they sit on the canvas. Only what a
+/// canvas blit needs is here; the CPU compositor stays the reference for everything else.
+struct GpuLayer {
+    QImage pixels;      ///< RGBA8888, straight alpha, as the CPU compositor sees it.
+    QPointF offset;     ///< Top left corner on the canvas, in document pixels.
+    double opacity = 1.0;
+};
+
+/// Composites `layers` bottom up onto a canvas of `size` on the GPU and reads the picture back.
+/// Blend modes other than Normal, masks, clipping and clipping stacks are not handled here: the
+/// point of this path is to show that the same canvas arithmetic runs on the GPU at all.
+///
+/// Returns a null image when there is no GPU backend, when `layers` is empty, or when the GPU
+/// refuses the work; `gpuInfo().reason` then says why.
+QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers);
+
+} // namespace comp

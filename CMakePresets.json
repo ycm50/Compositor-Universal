@@ -1,0 +1,60 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {"major": 3, "minor": 25, "patch": 0},
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "windows-msys",
+      "displayName": "Windows (MSYS2 UCRT64)",
+      "inherits": "base",
+      "description": "Qt from the MSYS2 UCRT64 repositories: cmake -DCMAKE_PREFIX_PATH=A:/msys64/ucrt64",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "A:/msys64/ucrt64/bin/g++.exe",
+        "CMAKE_C_COMPILER": "A:/msys64/ucrt64/bin/gcc.exe"
+      },
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows"}
+    },
+    {
+      "name": "macos",
+      "displayName": "macOS",
+      "inherits": "base",
+      "description": "Qt from Homebrew: -DCMAKE_PREFIX_PATH=$(brew --prefix qt)",
+      "cacheVariables": {
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0"
+      },
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin"}
+    },
+    {
+      "name": "linux",
+      "displayName": "Linux",
+      "inherits": "base",
+      "description": "Qt 6 from the distribution or the online installer",
+      "condition": {"type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux"}
+    }
+  ],
+  "buildPresets": [
+    {"name": "windows-msys", "configurePreset": "windows-msys"},
+    {"name": "macos", "configurePreset": "macos"},
+    {"name": "linux", "configurePreset": "linux"}
+  ],
+  "testPresets": [
+    {
+      "name": "base-tests",
+      "hidden": true,
+      "output": {"outputOnFailure": true},
+      "execution": {"noTestsAction": "error", "stopOnFailure": true}
+    },
+    {"name": "windows-msys", "inherits": "base-tests", "configurePreset": "windows-msys"},
+    {"name": "macos", "inherits": "base-tests", "configurePreset": "macos"},
+    {"name": "linux", "inherits": "base-tests", "configurePreset": "linux"}
+  ]
+}
