@@ -33,6 +33,12 @@ layout(std140, binding = 0) uniform LayerBlock
     vec4 effect;
     vec4 effectShift; // xy: where the shape is sampled from
     vec4 effectColor; // rgb: the colour it is painted in
+    // A free transform: three rows of the matrix that takes a destination pixel to the unit square,
+    // then warpInfo = source width, height, bicubic, enabled.
+    vec4 warp0;
+    vec4 warp1;
+    vec4 warp2;
+    vec4 warpInfo;
 };
 
 layout(binding = 1) uniform sampler2D layerTexture;
@@ -234,6 +240,62 @@ vec4 neighbourhoodSample(ivec2 local)
 /// The coverage a layer effect paints at this pixel: the layer's own alpha, softened by a
 /// gaussian of the effect's sigma, sampled away from the pixel by the effect's offset. The CPU
 /// shifts the shape, blurs it, and tints the result; sampling the other way round is the same thing.
+/// The Catmull-Rom kernel the CPU's bicubic sample uses.
+float cubicWeightOf(float distance)
+{
+    const float s = abs(distance);
+    if (s <= 1.0)
+        return (1.5 * s - 2.5) * s * s + 1.0;
+    if (s < 2.0)
+        return (-0.5 * s + 2.5) * s * s - 4.0 * s + 2.0;
+    return 0.0;
+}
+
+/// Samples the layer's picture at a point in corner coordinates, where pixel i covers i to i + 1,
+/// the way the CPU's bilinear and bicubic samplers do.
+vec4 warpSample(vec2 corner)
+{
+    const vec2 size = warpInfo.xy;
+    const vec2 at = corner - 0.5;
+    if (at.x < -0.5 || at.y < -0.5 || at.x > size.x - 0.5 || at.y > size.y - 0.5)
+        return vec4(0.0);
+    const vec2 clamped = clamp(at, vec2(0.0), size - 1.0);
+
+    if (warpInfo.z > 0.5) {
+        // A sample that lands on a pixel centre takes that pixel whole, which is what lets an
+        // untransformed picture come back untouched.
+        const vec2 nearest = floor(clamped + 0.5);
+        if (abs(clamped.x - nearest.x) < 1e-6 && abs(clamped.y - nearest.y) < 1e-6)
+            return texture(layerTexture, (nearest + 0.5) / size);
+        const ivec2 base = ivec2(int(clamped.x), int(clamped.y));
+        const vec2 f = clamped - vec2(base);
+        vec4 sum = vec4(0.0);
+        for (int tapY = -1; tapY <= 2; ++tapY) {
+            const float wy = cubicWeightOf(f.y - float(tapY));
+            if (wy == 0.0)
+                continue;
+            const int sy = clamp(base.y + tapY, 0, int(size.y) - 1);
+            for (int tapX = -1; tapX <= 2; ++tapX) {
+                const float weight = wy * cubicWeightOf(f.x - float(tapX));
+                if (weight == 0.0)
+                    continue;
+                const int sx = clamp(base.x + tapX, 0, int(size.x) - 1);
+                sum += texture(layerTexture, (vec2(sx, sy) + 0.5) / size) * weight;
+            }
+        }
+        return sum;
+    }
+
+    const ivec2 p0 = ivec2(int(clamped.x), int(clamped.y));
+    const ivec2 p1 = min(p0 + 1, ivec2(size) - 1);
+    const vec2 f = clamped - vec2(p0);
+    const vec4 top = mix(texture(layerTexture, (vec2(p0) + 0.5) / size),
+                         texture(layerTexture, (vec2(p1.x, p0.y) + 0.5) / size), f.x);
+    const vec4 bottom = mix(texture(layerTexture, (vec2(p0.x, p1.y) + 0.5) / size),
+                            texture(layerTexture, (vec2(p1) + 0.5) / size), f.x);
+    return mix(top, bottom, f.y);
+}
+
 /// The layer's own coverage at a document point, or zero outside the layer.
 float layerAlphaAt(vec2 document)
 {
@@ -355,6 +417,17 @@ void main()
         // premultiplied, so its straight color comes back by dividing by its alpha.
         const vec4 group = imageLoad(otherImage, local);
         source = vec4(group.a > 0.0 ? group.rgb / group.a : vec3(0.0), group.a);
+    } else if (warpInfo.w > 0.5) {
+        // The layer drawn through its free transform: the pixel this invocation writes is mapped to
+        // the unit square, then to a point on the picture, and sampled there.
+        const vec2 local = (vec2(local) + tile.xy) - layerRect.xy + 0.5;
+        const float denominator = dot(warp2.xyz, vec3(local, 1.0));
+        if (abs(denominator) >= 1e-12) {
+            const vec2 unit =
+                vec2(dot(warp0.xyz, vec3(local, 1.0)), dot(warp1.xyz, vec3(local, 1.0)))
+                / denominator;
+            source = warpSample(unit * warpInfo.xy);
+        }
     } else if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
         source = texture(layerTexture, uv);
     }

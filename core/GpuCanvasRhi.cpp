@@ -511,7 +511,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         steps.append(composite);
     }
 
-    // One uniform slot per dispatch, 256-byte aligned; the block itself is 160 bytes.
+    // One uniform slot per dispatch, 256-byte aligned; the block itself is 224 bytes.
     const int uniformSlot = 256;
     QRhiBuffer *uniforms = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
                                           uniformSlot * std::max(1, int(steps.size())));
@@ -534,7 +534,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         QRhiShaderResourceBindings *resources = rhi->newShaderResourceBindings();
         QVector<QRhiShaderResourceBinding> list;
         list.append(QRhiShaderResourceBinding::uniformBuffer(
-            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 160));
+            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 224));
         list.append(QRhiShaderResourceBinding::sampledTexture(
             1, QRhiShaderResourceBinding::ComputeStage, read, sampler));
         list.append(QRhiShaderResourceBinding::sampledTexture(
@@ -609,6 +609,10 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             float effect[4];
             float effectShift[4];
             float effectColor[4];
+            float warp0[4];
+            float warp1[4];
+            float warp2[4];
+            float warpInfo[4];
         } block{};
         block.opacity = step.opacity;
         block.blend = step.blend;
@@ -644,6 +648,34 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         block.effectColor[1] = step.effectColor[1];
         block.effectColor[2] = step.effectColor[2];
         block.effectColor[3] = 0.0f;
+        // A layer drawn through its free transform carries the matrix the CPU solved.
+        const GpuWarp *warp = nullptr;
+        if (step.layer >= 0 && step.sourceKind == 0 && layers.at(step.layer).warp.enabled)
+            warp = &layers.at(step.layer).warp;
+        for (int row = 0; row < 3; ++row) {
+            float values[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            if (warp) {
+                values[0] = float(warp->inverse[row * 3 + 0]);
+                values[1] = float(warp->inverse[row * 3 + 1]);
+                values[2] = float(warp->inverse[row * 3 + 2]);
+            }
+            for (int channel = 0; channel < 4; ++channel) {
+                if (row == 0)
+                    block.warp0[channel] = values[channel];
+                else if (row == 1)
+                    block.warp1[channel] = values[channel];
+                else
+                    block.warp2[channel] = values[channel];
+            }
+        }
+        block.warpInfo[0] = warp ? float(warp->sourceSize.width()) : 0.0f;
+        block.warpInfo[1] = warp ? float(warp->sourceSize.height()) : 0.0f;
+        block.warpInfo[2] = (warp && warp->bicubic) ? 1.0f : 0.0f;
+        block.warpInfo[3] = warp ? 1.0f : 0.0f;
+        if (step.layer >= 0 && layers.at(step.layer).warp.enabled)
+            std::fprintf(stderr, "  [gpu] warp uniform for layer %d: enabled=%.0f matrix %.3f %.3f %.3f\\n",
+                         step.layer, double(block.warpInfo[3]), double(block.warp0[0]),
+                         double(block.warp1[1]), double(block.warp2[2]));
         block.tileRect[0] = float(tile.x());
         block.tileRect[1] = float(tile.y());
         block.tileRect[2] = float(size.width());

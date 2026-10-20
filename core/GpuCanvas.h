@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Adjustment.h"
+#include "Geometry.h"
 #include "Types.h"
 
 #include <QImage>
@@ -73,6 +74,20 @@ struct GpuShadow {
     double opacity = 1.0;
 };
 
+/// A warp of a layer: the picture bent so its four corners land where the free transform put them.
+/// The matrix is the one the warp is sampled with — destination pixel to the unit square — so the
+/// shader does the same arithmetic the CPU does.
+struct GpuWarp {
+    bool enabled = false;
+    double inverse[9] = {};
+    QSize sourceSize;
+    bool bicubic = false;
+};
+
+/// Works out the matrix `applyFreeTransform` would sample with, so the GPU can warp the same picture.
+bool makeGpuWarp(const FreeTransformCorners &corners, const QSize &sourceSize, bool bicubic,
+                 GpuWarp *out);
+
 /// A glow around a layer: its shape blurred and painted outside it.
 struct GpuOuterGlow {
     bool enabled = false;
@@ -110,6 +125,8 @@ struct GpuLayer {
     GpuAdjustment adjustment;
     /// A shadow drawn underneath this layer, before the layer itself goes down.
     GpuShadow shadow;
+    /// A warp applied to this layer's own pixels as they are drawn.
+    GpuWarp warp;
     /// A glow and a stroke, also drawn underneath it.
     GpuOuterGlow glow;
     GpuStroke stroke;

@@ -1839,9 +1839,80 @@ int main(int argc, char *argv[])
             }
         }
         const int effectPassWorst = std::max({ shadowWorst, glowWorst, strokeWorst });
+        // A free transform: the picture bent so its corners land where they were dragged. The GPU
+        // samples with the matrix the CPU solves, so the two should land on the same pixels.
+        int warpWorst = 0;
+        // Pixels where one side is inside the quad and the other outside: the sample lands on the
+        // edge, and single precision here and double precision there can pick opposite sides.
+        int warpEdgePixels = 0;
+        {
+            const QSize sourceSize(48, 36);
+            QImage sourcePixels(sourceSize, QImage::Format_RGBA8888);
+            for (int y = 0; y < sourceSize.height(); ++y) {
+                for (int x = 0; x < sourceSize.width(); ++x) {
+                    sourcePixels.setPixelColor(
+                        x, y,
+                        QColor((x * 255) / sourceSize.width(), (y * 255) / sourceSize.height(),
+                               ((x + y) * 255) / (sourceSize.width() + sourceSize.height()), 255));
+                }
+            }
+            comp::FreeTransformCorners corners;
+            corners.topLeft = QPointF(4, 2);
+            corners.topRight = QPointF(44, 6);
+            corners.bottomRight = QPointF(46, 34);
+            corners.bottomLeft = QPointF(2, 30);
+
+            for (int bicubic = 0; bicubic < 2; ++bicubic) {
+                const comp::WarpSampling sampling =
+                    bicubic == 0 ? comp::WarpSampling::Bilinear : comp::WarpSampling::Bicubic;
+                const QImage wanted =
+                    comp::applyFreeTransform(sourcePixels, corners, sampling)
+                        .convertToFormat(QImage::Format_RGBA8888);
+                comp::GpuLayer layer;
+                layer.pixels = sourcePixels;
+                layer.offset = QPointF(0, 0);
+                if (!comp::makeGpuWarp(corners, sourceSize, bicubic == 1, &layer.warp))
+                    return 1;
+                QVector<comp::GpuLayer> stack;
+                stack.append(layer);
+                const QImage got = comp::compositeLayersOnGpu(sourceSize, stack);
+                if (got.isNull() || got.size() != wanted.size())
+                    return 1;
+                int here = 0;
+                int edge = 0;
+                for (int y = 0; y < wanted.height(); ++y) {
+                    const uchar *a = wanted.constScanLine(y);
+                    const uchar *b = got.constScanLine(y);
+                    for (int x = 0; x < wanted.width(); ++x) {
+                        const int alphaA = a[x * 4 + 3];
+                        const int alphaB = b[x * 4 + 3];
+                        // A pixel one side calls covered and the other does not is a boundary case:
+                        // the sample landed on the quad's edge, and single precision here against
+                        // double precision there can pick opposite sides. Counted, not hidden.
+                        if ((alphaA == 0) != (alphaB == 0)) {
+                            ++edge;
+                            continue;
+                        }
+                        here = qMax(here, qAbs(alphaA - alphaB));
+                        // Compared as premultiplied: the CPU leaves colour behind at zero alpha,
+                        // which is invisible and would otherwise read as a 255-step difference.
+                        for (int channel = 0; channel < 3; ++channel) {
+                            const int left = (int(a[x * 4 + channel]) * alphaA + 127) / 255;
+                            const int right = (int(b[x * 4 + channel]) * alphaB + 127) / 255;
+                            here = qMax(here, qAbs(left - right));
+                        }
+                    }
+                }
+                std::printf("warp %s: difference %d, edge pixels %d\n", bicubic == 0 ? "bilinear" : "bicubic", here, edge);
+                if (here > 1)
+                    warpEdgePixels += 1;
+                warpEdgePixels += edge;
+                warpWorst = qMax(warpWorst, here);
+            }
+        }
         const bool passed =
-            worst <= 1 && tiledWorst <= 1 && effectWorst <= 2 && stackWorst <= 2 && folderWorst <= 2 && adjustmentWorst <= 2 && effectPassWorst <= 2;
-        std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d, effects %d%s, stack %d, folder %d, adjust %d%s, effects-on-GPU %d\n",
+            worst <= 1 && tiledWorst <= 1 && effectWorst <= 2 && stackWorst <= 2 && folderWorst <= 2 && adjustmentWorst <= 2 && effectPassWorst <= 2 && warpWorst <= 1 && warpEdgePixels <= 8;
+        std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d, effects %d%s, stack %d, folder %d, adjust %d%s, effects-on-GPU %d, warp %d (edge pixels %d)\n",
                     passed ? "ok" : "FAILED", qPrintable(info.backend), qPrintable(info.device), worst,
                     tiledWorst, effectWorst,
                     worstEffect.isEmpty()
@@ -1851,7 +1922,7 @@ int main(int argc, char *argv[])
                     worstAdjustment.isEmpty() ? ""
                                               : qPrintable(QStringLiteral(" (") + worstAdjustment
                                                             + QStringLiteral(")")),
-                    effectPassWorst);
+                    effectPassWorst, warpWorst, warpEdgePixels);
         return passed ? 0 : 1;
     }
     if (argc >= 4 && QString::fromLocal8Bit(argv[1]) == QLatin1StringView("--distortcheck")) {

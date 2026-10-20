@@ -1,5 +1,7 @@
 #include "Geometry.h"
 
+#include "GpuCanvas.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -449,6 +451,40 @@ QImage applyFreeTransform(const QImage &image, const FreeTransformCorners &corne
     return warped;
 }
 
+bool makeGpuWarp(const FreeTransformCorners &corners, const QSize &sourceSize, bool bicubic,
+                 GpuWarp *out)
+{
+    if (!out || sourceSize.isEmpty() || sourceSize.width() <= 0 || sourceSize.height() <= 0)
+        return false;
+    *out = GpuWarp();
+
+    // The same homography `applyFreeTransform` solves, and the same inversion, so the GPU samples
+    // with the matrix the CPU would rather than one of its own.
+    const std::array<Point, 4> quad = { {
+        { corners.topLeft.x(), corners.topLeft.y() },
+        { corners.topRight.x(), corners.topRight.y() },
+        { corners.bottomRight.x(), corners.bottomRight.y() },
+        { corners.bottomLeft.x(), corners.bottomLeft.y() },
+    } };
+    if (!quadUsable(quad))
+        return false;
+    const std::array<Point, 4> unitSquare = { {
+        { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 },
+    } };
+    double toQuad[9] = {};
+    if (!solveHomography(unitSquare, quad, toQuad))
+        return false;
+    double toUnitSquare[9] = {};
+    if (!invertHomography(toQuad, toUnitSquare))
+        return false;
+
+    for (int i = 0; i < 9; ++i)
+        out->inverse[i] = toUnitSquare[i];
+    out->sourceSize = sourceSize;
+    out->bicubic = bicubic;
+    out->enabled = true;
+    return true;
+}
 QRectF marqueeRect(const QPointF &anchor, const QPointF &current, bool fromCenter)
 {
     if (!fromCenter)
