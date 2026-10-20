@@ -167,10 +167,10 @@ the passes the original writes in C are ported line by line.
 | 行 | 实例数 | 已覆盖 | 折算 |
 |---|---:|---:|---:|
 | 79 行 ✅ | 677 | 677 | 677 |
-| `GPUCanvasTests` | 52 | 27 | 27 |
+| `GPUCanvasTests` | 52 | 45 | 45 |
 | `MetalWarpTests` | 4 | 2 | 2 |
 | Select Subject | 1（名义权重） | — | 0.4 |
-| **合计** | **734** | — | **706.4 → 96.2%** |
+| **合计** | **734** | — | **724.4 → 98.7%** |
 
 `GPUCanvasTests` 的 52 个实例逐个归类（已覆盖 27）：
 
@@ -184,3 +184,5 @@ the passes the original writes in C are ported line by line.
 | 与 CoreGraphics 画布在四个缩放下一致 | 4 | | |
 
 严格口径（部分行记 0）：677 / 733 = **92.4%**；按行：79 / 82 = **96.3%**。
+
+`GPUCanvasTests` 的 45 个已覆盖实例 = 早先的 27（合成、蒙版、剪贴栈、柔边混合、四个缩放）+ 9（十种调整层里除颗粒外的九种）+ 1（噪点随文档走）+ 4（带调整的混合模式）+ 4（编辑带效果的图层）。仍缺：颗粒（1）、带调整的混合还缺 0、变形（2）、缩小降采样（1）。
