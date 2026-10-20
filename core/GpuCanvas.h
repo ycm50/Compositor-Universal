@@ -62,6 +62,33 @@ struct GpuAdjustment {
 /// carry, are left to the CPU rather than approximated here.
 bool makeGpuAdjustment(const Adjustment &adjustment, GpuAdjustment *out);
 
+/// A drop shadow around a layer: the layer's own shape, softened by a gaussian, offset, and painted in
+/// one colour underneath it. `sigma` is the blur the CPU builds the shadow with, which is half the
+/// effect's blur.
+struct GpuShadow {
+    bool enabled = false;
+    QPointF offset;      ///< in document pixels
+    double sigma = 0;
+    QColor color{0, 0, 0};
+    double opacity = 1.0;
+};
+
+/// A glow around a layer: its shape blurred and painted outside it.
+struct GpuOuterGlow {
+    bool enabled = false;
+    double sigma = 0;
+    QColor color{255, 255, 255};
+    double opacity = 1.0;
+};
+
+/// A stroke around a layer: its shape grown by `reach`, less the shape itself.
+struct GpuStroke {
+    bool enabled = false;
+    double reach = 0;
+    QColor color{0, 0, 0};
+    double opacity = 1.0;
+};
+
 /// One layer for the GPU compositor: its pixels and where they sit on the canvas. Only what a
 /// canvas blit needs is here; the CPU compositor stays the reference for everything else.
 struct GpuLayer {
@@ -81,6 +108,11 @@ struct GpuLayer {
     /// When set, this entry adjusts what is already on the canvas instead of drawing pixels of its
     /// own: it reads the pixel under it, maps it through the tables, and blends the result back.
     GpuAdjustment adjustment;
+    /// A shadow drawn underneath this layer, before the layer itself goes down.
+    GpuShadow shadow;
+    /// A glow and a stroke, also drawn underneath it.
+    GpuOuterGlow glow;
+    GpuStroke stroke;
     /// True for a folder: it has no pixels of its own, and the layers whose `clipOf` points at it are
     /// its children. The children are composited into a canvas first, then that canvas is blended on
     /// with the folder's own mode and opacity. One level of nesting, which is what this path covers.

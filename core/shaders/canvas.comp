@@ -28,6 +28,11 @@ layout(std140, binding = 0) uniform LayerBlock
     vec4 blur;
     vec4 blurDir; // xy: the direction a motion blur runs in
     ivec4 noise;  // x seed, y gaussian, z monochromatic, w unused
+    // A layer effect, drawn around or under the layer it belongs to: x kind (0 none, 1 shadow,
+    // 2 outer glow, 3 stroke), y sigma, z radius, w opacity.
+    vec4 effect;
+    vec4 effectShift; // xy: where the shape is sampled from
+    vec4 effectColor; // rgb: the colour it is painted in
 };
 
 layout(binding = 1) uniform sampler2D layerTexture;
@@ -226,6 +231,55 @@ vec4 neighbourhoodSample(ivec2 local)
     return sum / float(steps);
 }
 
+/// The coverage a layer effect paints at this pixel: the layer's own alpha, softened by a
+/// gaussian of the effect's sigma, sampled away from the pixel by the effect's offset. The CPU
+/// shifts the shape, blurs it, and tints the result; sampling the other way round is the same thing.
+/// The layer's own coverage at a document point, or zero outside the layer.
+float layerAlphaAt(vec2 document)
+{
+    const vec2 at = document - layerRect.xy;
+    if (at.x < 0.0 || at.y < 0.0 || at.x >= layerRect.z || at.y >= layerRect.w)
+        return 0.0;
+    return texture(layerTexture, (at + 0.5) / layerRect.zw).a;
+}
+
+float effectCoverage(ivec2 local)
+{
+    const vec2 document = vec2(local) + tile.xy;
+    if (effect.x > 2.5) {
+        // A stroke: the shape grown by the reach, less the shape itself, which leaves the ring
+        // outside the layer. Growing is a maximum over the window, the way the CPU does it.
+        const int reach = max(1, int(effect.z));
+        float grown = 0.0;
+        for (int qy = -reach; qy <= reach; ++qy)
+            for (int qx = -reach; qx <= reach; ++qx)
+                grown = max(grown, layerAlphaAt(document + vec2(qx, qy)));
+        return max(0.0, grown - layerAlphaAt(document));
+    }
+    const int radius = int(effect.z);
+    const float sigma = max(effect.y, 0.05);
+    float total = 0.0;
+    for (int qy = -radius; qy <= radius; ++qy)
+        for (int qx = -radius; qx <= radius; ++qx)
+            total += exp(-float(qx * qx + qy * qy) / (2.0 * sigma * sigma));
+
+    const vec2 origin = layerRect.xy;
+    const vec2 size = layerRect.zw;
+    float coverage = 0.0;
+    for (int qy = -radius; qy <= radius; ++qy) {
+        for (int qx = -radius; qx <= radius; ++qx) {
+            const vec2 at = document - effectShift.xy - vec2(qx, qy) - origin;
+            if (at.x < 0.0 || at.y < 0.0 || at.x >= size.x || at.y >= size.y)
+                continue;
+            const float alpha = texture(layerTexture, (at + 0.5) / size).a;
+            coverage += alpha * exp(-float(qx * qx + qy * qy) / (2.0 * sigma * sigma)) / total;
+        }
+    }
+    if (effect.x > 1.5)
+        return coverage * (1.0 - layerAlphaAt(document)); // an outer glow only shows outside
+    return coverage;
+}
+
 void main()
 {
     const ivec2 local = ivec2(gl_GlobalInvocationID.xy);
@@ -239,6 +293,13 @@ void main()
     const vec4 base = imageLoad(canvasImage, local);
 
     vec4 source = vec4(0.0);
+    if (sourceKind == 3) {
+        // A layer effect: a tinted shape drawn under the layer it belongs to.
+        const float coverage = effectCoverage(local) * effect.w;
+        imageStore(canvasImage, local,
+                   vec4(effectColor.rgb * coverage, coverage));
+        return;
+    }
     if (sourceKind == 2) {
         // A canvas a previous pass already copied or blurred. When nothing else is asked of it, the
         // value goes back exactly as it came: dividing by alpha and multiplying again would round

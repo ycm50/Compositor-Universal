@@ -208,6 +208,13 @@ struct Step {
     qint32 noiseSeed = 0;
     qint32 noiseGaussian = 0;
     qint32 noiseMono = 0;
+    int effectKind = 0;       ///< 0 none, 1 shadow
+    float effectSigma = 0.0f;
+    float effectOpacity = 1.0f;
+    float effectShiftX = 0.0f;
+    float effectShiftY = 0.0f;
+    float effectColor[3] = { 0.0f, 0.0f, 0.0f };
+    float effectReach = 0.0f;
     int clearance = 0;    ///< 1 to clear this canvas before the dispatch (the start of a group).
 };
 
@@ -398,6 +405,53 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             }
         }
         const GpuLayer &base = layers.at(index);
+        // A shadow goes down before the layer it belongs to, reading the layer's own texture.
+        if (base.shadow.enabled && base.shadow.opacity > 0.0) {
+            Step shadow;
+            shadow.canvas = 0;
+            shadow.layer = index;
+            shadow.sourceKind = 3;
+            shadow.effectKind = 1;
+            shadow.effectSigma = float(std::max(base.shadow.sigma, 0.05));
+            shadow.effectOpacity = float(base.shadow.opacity);
+            shadow.effectShiftX = float(base.shadow.offset.x());
+            shadow.effectShiftY = float(base.shadow.offset.y());
+            const QColor color = base.shadow.color;
+            shadow.effectColor[0] = float(color.redF());
+            shadow.effectColor[1] = float(color.greenF());
+            shadow.effectColor[2] = float(color.blueF());
+            steps.append(shadow);
+        }
+        // A glow and an outside stroke also go down before the layer.
+        if (base.stroke.enabled && base.stroke.opacity > 0.0 && base.stroke.reach > 0.0) {
+            Step stroke;
+            stroke.canvas = 0;
+            stroke.layer = index;
+            stroke.sourceKind = 3;
+            stroke.effectKind = 3;
+            stroke.effectSigma = 0.0f;
+            stroke.effectOpacity = float(base.stroke.opacity);
+            stroke.effectReach = float(std::max(1.0, std::round(base.stroke.reach)));
+            const QColor color = base.stroke.color;
+            stroke.effectColor[0] = float(color.redF());
+            stroke.effectColor[1] = float(color.greenF());
+            stroke.effectColor[2] = float(color.blueF());
+            steps.append(stroke);
+        }
+        if (base.glow.enabled && base.glow.opacity > 0.0 && base.glow.sigma > 0.0) {
+            Step glow;
+            glow.canvas = 0;
+            glow.layer = index;
+            glow.sourceKind = 3;
+            glow.effectKind = 2;
+            glow.effectSigma = float(base.glow.sigma);
+            glow.effectOpacity = float(base.glow.opacity);
+            const QColor color = base.glow.color;
+            glow.effectColor[0] = float(color.redF());
+            glow.effectColor[1] = float(color.greenF());
+            glow.effectColor[2] = float(color.blueF());
+            steps.append(glow);
+        }
         if (clipped.isEmpty()) {
             Step step;
             step.canvas = 0;
@@ -457,7 +511,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         steps.append(composite);
     }
 
-    // One uniform slot per dispatch, 256-byte aligned; the block itself is 112 bytes.
+    // One uniform slot per dispatch, 256-byte aligned; the block itself is 160 bytes.
     const int uniformSlot = 256;
     QRhiBuffer *uniforms = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
                                           uniformSlot * std::max(1, int(steps.size())));
@@ -480,7 +534,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         QRhiShaderResourceBindings *resources = rhi->newShaderResourceBindings();
         QVector<QRhiShaderResourceBinding> list;
         list.append(QRhiShaderResourceBinding::uniformBuffer(
-            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 112));
+            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 160));
         list.append(QRhiShaderResourceBinding::sampledTexture(
             1, QRhiShaderResourceBinding::ComputeStage, read, sampler));
         list.append(QRhiShaderResourceBinding::sampledTexture(
@@ -552,6 +606,9 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             float blur[4];
             float blurDir[4];
             qint32 noise[4];
+            float effect[4];
+            float effectShift[4];
+            float effectColor[4];
         } block{};
         block.opacity = step.opacity;
         block.blend = step.blend;
@@ -573,6 +630,20 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         block.noise[1] = step.noiseGaussian;
         block.noise[2] = step.noiseMono;
         block.noise[3] = 0;
+        block.effect[0] = float(step.effectKind);
+        block.effect[1] = step.effectSigma;
+        block.effect[2] = step.effectKind == 3
+                              ? step.effectReach
+                              : float(std::max(1, int(std::ceil(step.effectSigma * 3.0))));
+        block.effect[3] = step.effectOpacity;
+        block.effectShift[0] = step.effectShiftX;
+        block.effectShift[1] = step.effectShiftY;
+        block.effectShift[2] = 0.0f;
+        block.effectShift[3] = 0.0f;
+        block.effectColor[0] = step.effectColor[0];
+        block.effectColor[1] = step.effectColor[1];
+        block.effectColor[2] = step.effectColor[2];
+        block.effectColor[3] = 0.0f;
         block.tileRect[0] = float(tile.x());
         block.tileRect[1] = float(tile.y());
         block.tileRect[2] = float(size.width());
