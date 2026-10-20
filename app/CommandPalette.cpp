@@ -1,6 +1,7 @@
 #include "CommandPalette.h"
 
 #include "Search.h"
+#include "Ui.h"
 
 #include <QAction>
 #include <QKeyEvent>
@@ -13,14 +14,14 @@ CommandPalette::CommandPalette(QVector<QAction *> actions, QWidget *parent)
     : QDialog(parent)
     , m_actions(std::move(actions))
 {
-    setWindowTitle(QStringLiteral("Search Commands"));
+    setWindowTitle(ui::text("Search Commands"));
     setModal(true);
     resize(520, 420);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
     m_query = new QLineEdit(this);
-    m_query->setPlaceholderText(QStringLiteral("Type a command, a shortcut, or a tool"));
+    m_query->setPlaceholderText(ui::text("Type a command, a shortcut, or a tool"));
     layout->addWidget(m_query);
     m_list = new QListWidget(this);
     m_list->setAlternatingRowColors(true);

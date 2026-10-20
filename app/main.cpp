@@ -35,6 +35,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QString>
+#include <QTranslator>
 #include <QUrl>
 #include <QVector>
 
@@ -245,6 +246,22 @@ int main(int argc, char *argv[])
     // chrome (rulers, guides, grid) without a display.
     const bool screenshot = argc >= 4 && QString::fromLocal8Bit(argv[1]) == QLatin1StringView("--screenshot");
     HostApplication application(argc, argv);
+    // The interface is Chinese when the translation was built with the program and the caller did not
+    // ask for English with --lang en. An entry the translation does not carry falls back to the
+    // English source, so a partly translated file gives a partly Chinese interface rather than a
+    // broken one.
+    QTranslator translator;
+    bool wantChinese = true;
+    for (int index = 1; index < argc; ++index) {
+        if (QString::fromLocal8Bit(argv[index]) == QLatin1StringView("--lang") && index + 1 < argc
+            && QString::fromLocal8Bit(argv[index + 1]) == QLatin1StringView("en"))
+            wantChinese = false;
+    }
+#ifdef COMP_QM_FILE
+    if (wantChinese && translator.load(QString::fromUtf8(COMP_QM_FILE)))
+        QCoreApplication::installTranslator(&translator);
+#endif
+    Q_UNUSED(wantChinese);
     // Sliders jump to the click, the way the original hooks AppKit to do the same.
     application.setStyle(new AbsoluteSliderStyle);
     QApplication::setApplicationName(QStringLiteral("Compositor"));

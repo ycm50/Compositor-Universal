@@ -1,4 +1,5 @@
 #include "TitleBar.h"
+#include "Ui.h"
 
 #include <QApplication>
 #include <QFont>
@@ -23,7 +24,7 @@ TitleBar::TitleBar(QWidget *parent)
     setFixedHeight(kTitleBarHeight);
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
-    m_appName = new QLabel(QStringLiteral("Compositor"), this);
+    m_appName = new QLabel(ui::text("Compositor"), this);
     m_appName->setObjectName(QStringLiteral("titleBarAppName"));
     QFont appFont = m_appName->font();
     appFont.setBold(true);
@@ -85,8 +86,8 @@ QString TitleBar::documentName() const
 
 void TitleBar::setMaximized(bool maximized)
 {
-    m_maximizeButton->setText(maximized ? QStringLiteral("❐") : QStringLiteral("□"));
-    m_maximizeButton->setToolTip(maximized ? QStringLiteral("Restore") : QStringLiteral("Maximize"));
+    m_maximizeButton->setText(maximized ? ui::text("❐") : ui::text("□"));
+    m_maximizeButton->setToolTip(maximized ? ui::text("Restore") : ui::text("Maximize"));
 }
 
 void TitleBar::paintEvent(QPaintEvent *event)

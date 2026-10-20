@@ -1,4 +1,5 @@
 #include "ShortcutDialog.h"
+#include "Ui.h"
 
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
@@ -24,7 +25,7 @@ ShortcutDialog::ShortcutDialog(const comp::ShortcutMap &map, QWidget *parent)
     : QDialog(parent)
     , m_map(map)
 {
-    setWindowTitle(QStringLiteral("Keyboard Shortcuts"));
+    setWindowTitle(ui::text("Keyboard Shortcuts"));
     resize(560, 620);
 
     auto *layout = new QVBoxLayout(this);
@@ -38,9 +39,9 @@ ShortcutDialog::ShortcutDialog(const comp::ShortcutMap &map, QWidget *parent)
     layout->addWidget(m_tree, 1);
 
     auto *buttons = new QHBoxLayout;
-    auto *edit = new QPushButton(QStringLiteral("Change…"), this);
-    auto *resetOne = new QPushButton(QStringLiteral("Reset Selected"), this);
-    auto *resetEvery = new QPushButton(QStringLiteral("Reset All"), this);
+    auto *edit = new QPushButton(ui::text("Change…"), this);
+    auto *resetOne = new QPushButton(ui::text("Reset Selected"), this);
+    auto *resetEvery = new QPushButton(ui::text("Reset All"), this);
     buttons->addWidget(edit);
     buttons->addWidget(resetOne);
     buttons->addWidget(resetEvery);
@@ -96,7 +97,7 @@ void ShortcutDialog::editItem(QTreeWidgetItem *item)
     const QString id = item->data(0, kIdRole).toString();
 
     QDialog editor(this);
-    editor.setWindowTitle(QStringLiteral("Shortcut for %1").arg(item->text(0)));
+    editor.setWindowTitle(ui::text("Shortcut for %1").arg(item->text(0)));
     auto *layout = new QVBoxLayout(&editor);
     auto *sequence = new QKeySequenceEdit(m_map.key(id), &editor);
     layout->addWidget(sequence);
@@ -112,7 +113,7 @@ void ShortcutDialog::editItem(QTreeWidgetItem *item)
     const QKeySequence single = pressed.isEmpty() ? QKeySequence() : QKeySequence(pressed[0]);
     QString reason;
     if (!m_map.assign(id, single, &reason)) {
-        QMessageBox::warning(this, QStringLiteral("Keyboard Shortcuts"), reason);
+        QMessageBox::warning(this, ui::text("Keyboard Shortcuts"), reason);
         return;
     }
     refreshRow(item);

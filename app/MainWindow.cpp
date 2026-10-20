@@ -35,6 +35,7 @@
 #include "Shortcuts.h"
 #include "Surface.h"
 #include "Wand.h"
+#include "Ui.h"
 
 #include <QAction>
 #include <QApplication>
@@ -143,7 +144,7 @@ void addLayerItems(QTreeWidget *tree, QTreeWidgetItem *parentItem, const comp::M
         item->setText(0, layer.name);
         // A 16-bit layer says so, the way the original names its depth beside the layer.
         if (deep.contains(layer.id)) {
-            item->setToolTip(0, QStringLiteral("16-Bit"));
+            item->setToolTip(0, ui::text("16-Bit"));
             item->setData(0, Qt::UserRole + 2, QStringLiteral("16-Bit"));
         } else {
             item->setData(0, Qt::UserRole + 2, QStringLiteral("8-Bit"));
@@ -328,7 +329,7 @@ void MainWindow::buildLayout()
     setCentralWidget(central);
     connect(m_canvas, &CanvasView::zoomChanged, this, [this](double) { updateStatus(); });
 
-    auto *dock = new QDockWidget(QStringLiteral("Layers"), this);
+    auto *dock = new QDockWidget(ui::text("Layers"), this);
     dock->setObjectName(QStringLiteral("layersDock"));
     m_layers = new QTreeWidget(dock);
     m_layers->setHeaderHidden(true);
@@ -347,7 +348,7 @@ void MainWindow::buildLayout()
 
     // The navigator: what the whole document looks like, and where the view is looking. Clicking
     // or dragging the thumbnail scrolls the canvas.
-    auto *navigatorDock = new QDockWidget(QStringLiteral("Navigator"), this);
+    auto *navigatorDock = new QDockWidget(ui::text("Navigator"), this);
     navigatorDock->setObjectName(QStringLiteral("navigatorDock"));
     auto *navigatorBody = new QWidget(navigatorDock);
     auto *navigatorLayout = new QVBoxLayout(navigatorBody);
@@ -360,14 +361,14 @@ void MainWindow::buildLayout()
     // same shape while it moves between the panels because each one holds its own.
     m_navigator->setCursor(comp::cursor::forArea(comp::cursor::Area::Navigator, Qt::CrossCursor, false));
     m_navigator->installEventFilter(this);
-    m_navigatorInfo = new QLabel(QStringLiteral("No document"), navigatorBody);
+    m_navigatorInfo = new QLabel(ui::text("No document"), navigatorBody);
     m_navigatorInfo->setAlignment(Qt::AlignCenter);
     // The zoom slider spans one percent to eight hundred, spaced geometrically so the middle of the
     // travel is a useful magnification rather than four hundred percent.
     m_navigatorZoom = new QSlider(Qt::Horizontal, navigatorBody);
     m_navigatorZoom->setObjectName(QStringLiteral("navigatorZoom"));
     m_navigatorZoom->setRange(0, 1000);
-    m_navigatorZoom->setToolTip(QStringLiteral("Zoom"));
+    m_navigatorZoom->setToolTip(ui::text("Zoom"));
     connect(m_navigatorZoom, &QSlider::valueChanged, this, [this](int value) {
         setCanvasZoom(comp::zoomForSliderFraction(double(value) / 1000.0));
     });
@@ -380,7 +381,7 @@ void MainWindow::buildLayout()
 
     // The color panel: two swatches, the hex a person types, and HSB sliders. HSB is what keeps a
     // grey from losing the hue it was steered with.
-    auto *colorDock = new QDockWidget(QStringLiteral("Color"), this);
+    auto *colorDock = new QDockWidget(ui::text("Color"), this);
     colorDock->setObjectName(QStringLiteral("colorDock"));
     m_colorDock = colorDock;
     auto *colorBody = new QWidget(colorDock);
@@ -392,12 +393,12 @@ void MainWindow::buildLayout()
     m_foregroundSwatch = new QPushButton(colorBody);
     m_foregroundSwatch->setObjectName(QStringLiteral("foregroundSwatch"));
     m_foregroundSwatch->setFixedSize(48, 32);
-    m_foregroundSwatch->setToolTip(QStringLiteral("Foreground color"));
+    m_foregroundSwatch->setToolTip(ui::text("Foreground color"));
     connect(m_foregroundSwatch, &QPushButton::clicked, this, [this] { useBackgroundSwatch(false); });
     m_backgroundSwatch = new QPushButton(colorBody);
     m_backgroundSwatch->setObjectName(QStringLiteral("backgroundSwatch"));
     m_backgroundSwatch->setFixedSize(48, 32);
-    m_backgroundSwatch->setToolTip(QStringLiteral("Background color"));
+    m_backgroundSwatch->setToolTip(ui::text("Background color"));
     connect(m_backgroundSwatch, &QPushButton::clicked, this, [this] { useBackgroundSwatch(true); });
     swatchRow->addWidget(m_foregroundSwatch);
     swatchRow->addWidget(m_backgroundSwatch);
@@ -407,7 +408,7 @@ void MainWindow::buildLayout()
     m_colorHex = new QLineEdit(colorBody);
     m_colorHex->setObjectName(QStringLiteral("colorHex"));
     m_colorHex->setMaxLength(7);
-    m_colorHex->setPlaceholderText(QStringLiteral("#RRGGBB"));
+    m_colorHex->setPlaceholderText(ui::text("#RRGGBB"));
     connect(m_colorHex, &QLineEdit::editingFinished, this, [this] {
         if (!setColorHex(m_colorHex->text()))
             syncColorDock(); // put back what was there, rather than leaving text that is not a color
@@ -783,7 +784,7 @@ void MainWindow::ensureCloneSourceDock()
     // because `--panels` counts every dock child the window has, hidden or not: a dock that existed
     // from the start would change that number. Seen for the first time through View > Clone Source,
     // it joins the right-hand area and the same tab group as Layers, Navigator and Color.
-    auto *cloneDock = new QDockWidget(QStringLiteral("Clone Source"), this);
+    auto *cloneDock = new QDockWidget(ui::text("Clone Source"), this);
     cloneDock->setObjectName(QStringLiteral("cloneSourceDock"));
     auto *body = new QWidget(cloneDock);
     auto *bodyLayout = new QVBoxLayout(body);
@@ -797,7 +798,7 @@ void MainWindow::ensureCloneSourceDock()
     // The stamp samples the way the box shows: the offset from the source stays fixed, so a stroke
     // starts sampling at the source point. The canvas has no switch for the other way, so the box
     // reports the only mode rather than pretending to change it.
-    m_cloneAligned = new QCheckBox(QStringLiteral("Aligned"), body);
+    m_cloneAligned = new QCheckBox(ui::text("Aligned"), body);
     m_cloneAligned->setObjectName(QStringLiteral("cloneAligned"));
     m_cloneAligned->setChecked(true);
     m_cloneAligned->setEnabled(false);
@@ -806,14 +807,14 @@ void MainWindow::ensureCloneSourceDock()
         "stays fixed, and every stroke starts sampling at that same source. There is no unaligned "
         "mode to switch to yet."));
     bodyLayout->addWidget(m_cloneAligned);
-    auto *alignedNote = new QLabel(QStringLiteral("Aligned sampling is the only mode."), body);
+    auto *alignedNote = new QLabel(ui::text("Aligned sampling is the only mode."), body);
     alignedNote->setWordWrap(true);
     alignedNote->setEnabled(false);
     bodyLayout->addWidget(alignedNote);
 
-    auto *reset = new QPushButton(QStringLiteral("Reset"), body);
+    auto *reset = new QPushButton(ui::text("Reset"), body);
     reset->setObjectName(QStringLiteral("cloneSourceReset"));
-    reset->setToolTip(QStringLiteral("Clears the source point; Alt-click the canvas to set a new one."));
+    reset->setToolTip(ui::text("Clears the source point; Alt-click the canvas to set a new one."));
     connect(reset, &QPushButton::clicked, this, [this] {
         m_cloneSource = QPointF();
         m_hasCloneSource = false;
@@ -853,10 +854,10 @@ void MainWindow::updateCloneSourceLabel()
     if (!m_cloneSourceLabel)
         return;
     if (!m_hasCloneSource) {
-        m_cloneSourceLabel->setText(QStringLiteral("Source: ") + QChar(0x2014));
+        m_cloneSourceLabel->setText(ui::text("Source: ") + QChar(0x2014));
         return;
     }
-    m_cloneSourceLabel->setText(QStringLiteral("Source: %1, %2")
+    m_cloneSourceLabel->setText(ui::text("Source: %1, %2")
                                     .arg(int(std::lround(m_cloneSource.x())))
                                     .arg(int(std::lround(m_cloneSource.y()))));
 }
@@ -887,8 +888,8 @@ void MainWindow::buildTitleBar()
 
 void MainWindow::buildMenus()
 {
-    QMenu *file = m_menuBar->addMenu(QStringLiteral("&File"));
-    QAction *open = file->addAction(QStringLiteral("Open Project…"));
+    QMenu *file = m_menuBar->addMenu(ui::text("&File"));
+    QAction *open = file->addAction(ui::text("Open Project…"));
     open->setShortcut(QKeySequence::Open);
     connect(open, &QAction::triggered, this, [this] {
         if (!maybeSave())
@@ -901,10 +902,10 @@ void MainWindow::buildMenus()
 
     // Open Recent: what was opened from here or handed to the app from outside, newest first. The
     // submenu is rebuilt from the list, so it never shows a path that has been cleared.
-    m_recentMenu = file->addMenu(QStringLiteral("Open Recent"));
+    m_recentMenu = file->addMenu(ui::text("Open Recent"));
     refreshRecentMenu();
 
-    QAction *importPsd = file->addAction(QStringLiteral("Import Photoshop File…"));
+    QAction *importPsd = file->addAction(ui::text("Import Photoshop File…"));
     connect(importPsd, &QAction::triggered, this, [this] {
         if (!maybeSave())
             return;
@@ -914,34 +915,34 @@ void MainWindow::buildMenus()
             importPhotoshopFile(path);
     });
 
-    QAction *importImages = file->addAction(QStringLiteral("Import Images…"));
+    QAction *importImages = file->addAction(ui::text("Import Images…"));
     connect(importImages, &QAction::triggered, this, [this] { importImagesCommand(); });
     file->addSeparator();
-    QAction *save = file->addAction(QStringLiteral("Save"));    save->setShortcut(QKeySequence::Save);
+    QAction *save = file->addAction(ui::text("Save"));    save->setShortcut(QKeySequence::Save);
     connect(save, &QAction::triggered, this, [this] { saveProject(false); });
     registerAction(QStringLiteral("file.save"), save);
 
-    QAction *saveAs = file->addAction(QStringLiteral("Save As…"));
+    QAction *saveAs = file->addAction(ui::text("Save As…"));
     saveAs->setShortcut(QKeySequence::SaveAs);
     connect(saveAs, &QAction::triggered, this, [this] { saveProject(true); });
     registerAction(QStringLiteral("file.saveAs"), saveAs);
 
     file->addSeparator();
-    QAction *exportAction = file->addAction(QStringLiteral("Export PNG…"));
+    QAction *exportAction = file->addAction(ui::text("Export PNG…"));
     exportAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+E")));
     connect(exportAction, &QAction::triggered, this, [this] { exportPNG(); });
     registerAction(QStringLiteral("file.exportPng"), exportAction);
-    QAction *exportWideAction = file->addAction(QStringLiteral("Export 16-bit PNG…"));
+    QAction *exportWideAction = file->addAction(ui::text("Export 16-bit PNG…"));
     connect(exportWideAction, &QAction::triggered, this, [this] { exportWidePNG(); });
-    QAction *exportTIFFAction = file->addAction(QStringLiteral("Export TIFF…"));
+    QAction *exportTIFFAction = file->addAction(ui::text("Export TIFF…"));
     connect(exportTIFFAction, &QAction::triggered, this, [this] { exportTIFF(); });
-    QAction *exportCmykAction = file->addAction(QStringLiteral("Export CMYK TIFF…"));
+    QAction *exportCmykAction = file->addAction(ui::text("Export CMYK TIFF…"));
     connect(exportCmykAction, &QAction::triggered, this, [this] { exportCmyk(); });
-    QAction *exportExrAction = file->addAction(QStringLiteral("Export EXR…"));
+    QAction *exportExrAction = file->addAction(ui::text("Export EXR…"));
     connect(exportExrAction, &QAction::triggered, this, [this] { exportEXR(); });
-    QAction *exportPDFAction = file->addAction(QStringLiteral("Export PDF…"));
+    QAction *exportPDFAction = file->addAction(ui::text("Export PDF…"));
     connect(exportPDFAction, &QAction::triggered, this, [this] { exportPDF(); });
-    QAction *exportJPEGAction = file->addAction(QStringLiteral("Export JPEG…"));
+    QAction *exportJPEGAction = file->addAction(ui::text("Export JPEG…"));
     exportJPEGAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+Alt+S")));
     connect(exportJPEGAction, &QAction::triggered, this, [this] { exportJPEG(); });
     registerAction(QStringLiteral("file.exportJpeg"), exportJPEGAction);
@@ -949,38 +950,38 @@ void MainWindow::buildMenus()
     file->addSeparator();
     // Where the open project lives, in the system's file manager: the portable counterpart of the
     // original's Reveal in Finder.
-    QAction *showInFinder = file->addAction(QStringLiteral("Show in File Manager"));
+    QAction *showInFinder = file->addAction(ui::text("Show in File Manager"));
     m_showInFileManagerAction = showInFinder;
     connect(showInFinder, &QAction::triggered, this, [this] { showInFileManager(); });
-    QAction *close = file->addAction(QStringLiteral("Close Document"));
+    QAction *close = file->addAction(ui::text("Close Document"));
     connect(close, &QAction::triggered, this, [this] { closeProject(); });
-    QAction *quit = file->addAction(QStringLiteral("Quit"));
+    QAction *quit = file->addAction(ui::text("Quit"));
     quit->setShortcut(QKeySequence::Quit);
     connect(quit, &QAction::triggered, this, &QWidget::close);
 
-    QMenu *view = m_menuBar->addMenu(QStringLiteral("&View"));
-    QAction *zoomIn = view->addAction(QStringLiteral("Zoom In"));
+    QMenu *view = m_menuBar->addMenu(ui::text("&View"));
+    QAction *zoomIn = view->addAction(ui::text("Zoom In"));
     zoomIn->setShortcut(QKeySequence::ZoomIn);
     connect(zoomIn, &QAction::triggered, this, [this] { m_canvas->setZoom(m_canvas->zoom() * 1.25); });
     registerAction(QStringLiteral("view.zoomIn"), zoomIn);
-    QAction *zoomOut = view->addAction(QStringLiteral("Zoom Out"));
+    QAction *zoomOut = view->addAction(ui::text("Zoom Out"));
     zoomOut->setShortcut(QKeySequence::ZoomOut);
     connect(zoomOut, &QAction::triggered, this, [this] { m_canvas->setZoom(m_canvas->zoom() / 1.25); });
     registerAction(QStringLiteral("view.zoomOut"), zoomOut);
-    QAction *fit = view->addAction(QStringLiteral("Fit Canvas"));
+    QAction *fit = view->addAction(ui::text("Fit Canvas"));
     fit->setShortcut(QKeySequence(QStringLiteral("Ctrl+0")));
     connect(fit, &QAction::triggered, this, [this] { m_canvas->fitToView(); });
     registerAction(QStringLiteral("view.fit"), fit);
     view->addSeparator();
-    QAction *rulersAction = view->addAction(QStringLiteral("Rulers"));
+    QAction *rulersAction = view->addAction(ui::text("Rulers"));
     rulersAction->setCheckable(true);
     rulersAction->setChecked(true);
-    QAction *gridAction = view->addAction(QStringLiteral("Grid"));
+    QAction *gridAction = view->addAction(ui::text("Grid"));
     gridAction->setCheckable(true);
-    QAction *guidesAction = view->addAction(QStringLiteral("Guides"));
+    QAction *guidesAction = view->addAction(ui::text("Guides"));
     guidesAction->setCheckable(true);
     guidesAction->setChecked(true);
-    QAction *pixelGridAction = view->addAction(QStringLiteral("Pixel Grid"));
+    QAction *pixelGridAction = view->addAction(ui::text("Pixel Grid"));
     pixelGridAction->setCheckable(true);
     connect(pixelGridAction, &QAction::toggled, this, [this](bool on) { m_canvas->setPixelGrid(on); });
     const auto syncOverlays = [this, rulersAction, gridAction, guidesAction] {
@@ -989,20 +990,20 @@ void MainWindow::buildMenus()
     connect(rulersAction, &QAction::toggled, this, [syncOverlays](bool) { syncOverlays(); });
     connect(gridAction, &QAction::toggled, this, [syncOverlays](bool) { syncOverlays(); });
     connect(guidesAction, &QAction::toggled, this, [syncOverlays](bool) { syncOverlays(); });
-    QAction *snapAction = view->addAction(QStringLiteral("Snap to Guides"));
+    QAction *snapAction = view->addAction(ui::text("Snap to Guides"));
     snapAction->setCheckable(true);
     snapAction->setChecked(true);
     connect(snapAction, &QAction::toggled, this, [this](bool on) { m_snapEnabled = on; });
-    QAction *actual = view->addAction(QStringLiteral("Actual Pixels"));
+    QAction *actual = view->addAction(ui::text("Actual Pixels"));
     actual->setShortcut(QKeySequence(QStringLiteral("Ctrl+1")));
     connect(actual, &QAction::triggered, this, [this] { m_canvas->actualSize(); });
     registerAction(QStringLiteral("view.actual"), actual);
     view->addSeparator();
-    QAction *newGuide = view->addAction(QStringLiteral("New Guide…"));
+    QAction *newGuide = view->addAction(ui::text("New Guide…"));
     connect(newGuide, &QAction::triggered, this, [this] { newGuideCommand(); });
-    QAction *clearGuides = view->addAction(QStringLiteral("Clear Guides"));
+    QAction *clearGuides = view->addAction(ui::text("Clear Guides"));
     connect(clearGuides, &QAction::triggered, this, [this] { clearGuidesCommand(); });
-    QAction *fullScreen = view->addAction(QStringLiteral("Full Screen"));
+    QAction *fullScreen = view->addAction(ui::text("Full Screen"));
     fullScreen->setCheckable(true);
     fullScreen->setShortcut(QKeySequence(QStringLiteral("F")));
     connect(fullScreen, &QAction::toggled, this, [this](bool on) {
@@ -1014,66 +1015,66 @@ void MainWindow::buildMenus()
     view->addSeparator();
     // The Clone Stamp's panel: shown from here the first time, which is also when it is built, so
     // it is not one of the docks the window starts with.
-    m_cloneDockAction = view->addAction(QStringLiteral("Clone Source"));
+    m_cloneDockAction = view->addAction(ui::text("Clone Source"));
     m_cloneDockAction->setCheckable(true);
-    m_cloneDockAction->setToolTip(QStringLiteral("The Clone Stamp's source point and sampling mode."));
+    m_cloneDockAction->setToolTip(ui::text("The Clone Stamp's source point and sampling mode."));
     connect(m_cloneDockAction, &QAction::toggled, this, [this](bool on) { showCloneSourceDock(on); });
 
-    QMenu *edit = m_menuBar->addMenu(QStringLiteral("&Edit"));
-    QAction *shortcutAction = edit->addAction(QStringLiteral("Keyboard Shortcuts…"));
+    QMenu *edit = m_menuBar->addMenu(ui::text("&Edit"));
+    QAction *shortcutAction = edit->addAction(ui::text("Keyboard Shortcuts…"));
     connect(shortcutAction, &QAction::triggered, this, [this] { showShortcutDialog(); });
-    QAction *search = edit->addAction(QStringLiteral("Search Commands…"));
+    QAction *search = edit->addAction(ui::text("Search Commands…"));
     search->setShortcut(QKeySequence(QStringLiteral("Ctrl+F")));
     connect(search, &QAction::triggered, this, [this] { showCommandPalette(); });
     registerAction(QStringLiteral("edit.searchCommands"), search);
     edit->addSeparator();
-    m_undoAction = edit->addAction(QStringLiteral("Undo"));
+    m_undoAction = edit->addAction(ui::text("Undo"));
     m_undoAction->setShortcut(QKeySequence::Undo);
     connect(m_undoAction, &QAction::triggered, this, [this] { undo(); });
     registerAction(QStringLiteral("edit.undo"), m_undoAction);
-    m_redoAction = edit->addAction(QStringLiteral("Redo"));
+    m_redoAction = edit->addAction(ui::text("Redo"));
     m_redoAction->setShortcut(QKeySequence::Redo);
     connect(m_redoAction, &QAction::triggered, this, [this] { redo(); });
     registerAction(QStringLiteral("edit.redo"), m_redoAction);
     edit->addSeparator();
-    QAction *copyLayers = edit->addAction(QStringLiteral("Copy Layers"));
+    QAction *copyLayers = edit->addAction(ui::text("Copy Layers"));
     copyLayers->setShortcut(QKeySequence::Copy);
     connect(copyLayers, &QAction::triggered, this, [this] { copyLayerCommand(); });
-    QAction *pasteLayers = edit->addAction(QStringLiteral("Paste Layers"));
+    QAction *pasteLayers = edit->addAction(ui::text("Paste Layers"));
     pasteLayers->setShortcut(QKeySequence::Paste);
     connect(pasteLayers, &QAction::triggered, this, [this] { pasteLayerCommand(); });
-    QAction *pasteIntoNew = edit->addAction(QStringLiteral("Paste Layers into New Document"));
+    QAction *pasteIntoNew = edit->addAction(ui::text("Paste Layers into New Document"));
     connect(pasteIntoNew, &QAction::triggered, this, [this] { pasteLayersIntoNewDocumentCommand(); });
     registerAction(QStringLiteral("edit.pasteIntoNewDocument"), pasteIntoNew);
     // Editing the string a text layer was drawn from, which is what the Type tool is for.
-    QAction *editTextAction = edit->addAction(QStringLiteral("Edit Text…"));
+    QAction *editTextAction = edit->addAction(ui::text("Edit Text…"));
     connect(editTextAction, &QAction::triggered, this, [this] { editTextCommand(); });
     registerAction(QStringLiteral("edit.text"), editTextAction);
     // The warps that are dragged on the canvas rather than typed into a dialog.
-    QMenu *transformMenu = edit->addMenu(QStringLiteral("Transform"));
+    QMenu *transformMenu = edit->addMenu(ui::text("Transform"));
     transformMenu->setObjectName(QStringLiteral("transformMenu"));
-    m_distortAction = transformMenu->addAction(QStringLiteral("Distort"));
+    m_distortAction = transformMenu->addAction(ui::text("Distort"));
     m_distortAction->setObjectName(QStringLiteral("distortAction"));
     m_distortAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+T")));
     connect(m_distortAction, &QAction::triggered, this, [this] { distortLayerCommand(); });
     edit->addSeparator();
-    QAction *cutPixels = edit->addAction(QStringLiteral("Cut"));
+    QAction *cutPixels = edit->addAction(ui::text("Cut"));
     cutPixels->setShortcut(QKeySequence::Cut);
     connect(cutPixels, &QAction::triggered, this, [this] { copyPixels(true); });
-    QAction *copyPixelsAction = edit->addAction(QStringLiteral("Copy Pixels"));
+    QAction *copyPixelsAction = edit->addAction(ui::text("Copy Pixels"));
     copyPixelsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+C")));
     connect(copyPixelsAction, &QAction::triggered, this, [this] { copyPixels(false); });
-    QAction *pastePixelsAction = edit->addAction(QStringLiteral("Paste Pixels"));
+    QAction *pastePixelsAction = edit->addAction(ui::text("Paste Pixels"));
     pastePixelsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+V")));
     connect(pastePixelsAction, &QAction::triggered, this, [this] { pastePixelsCommand(); });
     edit->addSeparator();
-    QAction *colorRange = edit->addAction(QStringLiteral("Color Range…"));
+    QAction *colorRange = edit->addAction(ui::text("Color Range…"));
     connect(colorRange, &QAction::triggered, this, [this] { colorRangeCommand(); });
-    QAction *applyEditAction = edit->addAction(QStringLiteral("Apply Edit"));
+    QAction *applyEditAction = edit->addAction(ui::text("Apply Edit"));
     applyEditAction->setShortcut(QKeySequence(Qt::Key_Return));
-    connect(applyEditAction, &QAction::triggered, this, [this] { applyPendingEdit(); });    QAction *cancelStrokeAction = edit->addAction(QStringLiteral("Cancel Stroke"));
+    connect(applyEditAction, &QAction::triggered, this, [this] { applyPendingEdit(); });    QAction *cancelStrokeAction = edit->addAction(ui::text("Cancel Stroke"));
     cancelStrokeAction->setShortcut(QKeySequence(Qt::Key_Escape));
-    connect(cancelStrokeAction, &QAction::triggered, this, [this] { cancelStroke(); });    QAction *deselect = edit->addAction(QStringLiteral("Deselect"));
+    connect(cancelStrokeAction, &QAction::triggered, this, [this] { cancelStroke(); });    QAction *deselect = edit->addAction(ui::text("Deselect"));
     deselect->setShortcut(QKeySequence(QStringLiteral("Ctrl+D")));
     connect(deselect, &QAction::triggered, this, [this] {
         doc().selection = comp::Selection::none();
@@ -1081,114 +1082,114 @@ void MainWindow::buildMenus()
         updateStatus();
     });
 
-    QMenu *image = m_menuBar->addMenu(QStringLiteral("&Image"));
-    QAction *canvasSize = image->addAction(QStringLiteral("Canvas Size…"));
+    QMenu *image = m_menuBar->addMenu(ui::text("&Image"));
+    QAction *canvasSize = image->addAction(ui::text("Canvas Size…"));
     connect(canvasSize, &QAction::triggered, this, [this] { canvasSizeCommand(); });
-    QAction *imageSize = image->addAction(QStringLiteral("Image Size…"));
+    QAction *imageSize = image->addAction(ui::text("Image Size…"));
     connect(imageSize, &QAction::triggered, this, [this] { imageSizeCommand(); });
-    QAction *cropAction = image->addAction(QStringLiteral("Crop to Selection"));
+    QAction *cropAction = image->addAction(ui::text("Crop to Selection"));
     connect(cropAction, &QAction::triggered, this, [this] { cropToSelection(); });
-    QAction *trimAction = image->addAction(QStringLiteral("Trim"));
+    QAction *trimAction = image->addAction(ui::text("Trim"));
     connect(trimAction, &QAction::triggered, this, [this] { trimToContentCommand(); });
     image->addSeparator();
-    QAction *flipCanvasH = image->addAction(QStringLiteral("Flip Canvas Horizontal"));
+    QAction *flipCanvasH = image->addAction(ui::text("Flip Canvas Horizontal"));
     connect(flipCanvasH, &QAction::triggered, this, [this] { flipCanvasCommand(true); });
-    QAction *flipCanvasV = image->addAction(QStringLiteral("Flip Canvas Vertical"));
+    QAction *flipCanvasV = image->addAction(ui::text("Flip Canvas Vertical"));
     connect(flipCanvasV, &QAction::triggered, this, [this] { flipCanvasCommand(false); });
     image->addSeparator();
-    QAction *rotateCW = image->addAction(QStringLiteral("Rotate 90° Clockwise"));
+    QAction *rotateCW = image->addAction(ui::text("Rotate 90° Clockwise"));
     connect(rotateCW, &QAction::triggered, this, [this] { rotateCanvasCommand(90); });
-    QAction *rotateCCW = image->addAction(QStringLiteral("Rotate 90° Counterclockwise"));
+    QAction *rotateCCW = image->addAction(ui::text("Rotate 90° Counterclockwise"));
     connect(rotateCCW, &QAction::triggered, this, [this] { rotateCanvasCommand(270); });
-    QAction *rotateHalf = image->addAction(QStringLiteral("Rotate 180°"));
+    QAction *rotateHalf = image->addAction(ui::text("Rotate 180°"));
     connect(rotateHalf, &QAction::triggered, this, [this] { rotateCanvasCommand(180); });
 
-    QMenu *layerMenu = m_menuBar->addMenu(QStringLiteral("&Layer"));
-    QAction *autoSelectAction = layerMenu->addAction(QStringLiteral("Auto-Select Layer"));
+    QMenu *layerMenu = m_menuBar->addMenu(ui::text("&Layer"));
+    QAction *autoSelectAction = layerMenu->addAction(ui::text("Auto-Select Layer"));
     autoSelectAction->setCheckable(true);
     autoSelectAction->setChecked(m_transformAutoSelect);
     connect(autoSelectAction, &QAction::toggled, this, [this](bool on) { setTransformAutoSelect(on); });
     registerAction(QStringLiteral("layer.autoSelect"), autoSelectAction);
-    QAction *transformAction = layerMenu->addAction(QStringLiteral("Transform…"));
+    QAction *transformAction = layerMenu->addAction(ui::text("Transform…"));
     connect(transformAction, &QAction::triggered, this, [this] { transformLayerCommand(); });
-    QAction *flipLayerH = layerMenu->addAction(QStringLiteral("Flip Layer Horizontal"));
+    QAction *flipLayerH = layerMenu->addAction(ui::text("Flip Layer Horizontal"));
     connect(flipLayerH, &QAction::triggered, this, [this] { flipLayerCommand(true); });
-    QAction *flipLayerV = layerMenu->addAction(QStringLiteral("Flip Layer Vertical"));
+    QAction *flipLayerV = layerMenu->addAction(ui::text("Flip Layer Vertical"));
     connect(flipLayerV, &QAction::triggered, this, [this] { flipLayerCommand(false); });
     layerMenu->addSeparator();
-    QAction *newLayer = layerMenu->addAction(QStringLiteral("New Layer"));
+    QAction *newLayer = layerMenu->addAction(ui::text("New Layer"));
     newLayer->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+N")));
     connect(newLayer, &QAction::triggered, this, [this] { newLayerCommand(); });
     registerAction(QStringLiteral("layer.new"), newLayer);
-    QAction *duplicateLayerAction = layerMenu->addAction(QStringLiteral("Duplicate Layer"));
+    QAction *duplicateLayerAction = layerMenu->addAction(ui::text("Duplicate Layer"));
     duplicateLayerAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+J")));
     connect(duplicateLayerAction, &QAction::triggered, this, [this] { duplicateLayerCommand(); });
     registerAction(QStringLiteral("layer.duplicate"), duplicateLayerAction);
-    QAction *deleteLayerAction = layerMenu->addAction(QStringLiteral("Delete Layer"));
+    QAction *deleteLayerAction = layerMenu->addAction(ui::text("Delete Layer"));
     connect(deleteLayerAction, &QAction::triggered, this, [this] { deleteLayerCommand(); });
-    QAction *renameLayerAction = layerMenu->addAction(QStringLiteral("Rename Layer…"));
+    QAction *renameLayerAction = layerMenu->addAction(ui::text("Rename Layer…"));
     connect(renameLayerAction, &QAction::triggered, this, [this] { renameLayerCommand(); });
     layerMenu->addSeparator();
-    QAction *mergeDownAction = layerMenu->addAction(QStringLiteral("Merge Down"));
+    QAction *mergeDownAction = layerMenu->addAction(ui::text("Merge Down"));
     mergeDownAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+E")));
     connect(mergeDownAction, &QAction::triggered, this, [this] { mergeDownCommand(); });
     registerAction(QStringLiteral("layer.mergeDown"), mergeDownAction);
-    QAction *mergeGroupAction = layerMenu->addAction(QStringLiteral("Merge Group"));
+    QAction *mergeGroupAction = layerMenu->addAction(ui::text("Merge Group"));
     mergeGroupAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+E")));
     connect(mergeGroupAction, &QAction::triggered, this, [this] { mergeGroupCommand(); });
     registerAction(QStringLiteral("layer.mergeGroup"), mergeGroupAction);
-    QAction *groupLayersAction = layerMenu->addAction(QStringLiteral("Group Layers"));
+    QAction *groupLayersAction = layerMenu->addAction(ui::text("Group Layers"));
     groupLayersAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+G")));
     connect(groupLayersAction, &QAction::triggered, this, [this] { groupSelectedLayersCommand(); });
     registerAction(QStringLiteral("layer.groupLayers"), groupLayersAction);
-    QAction *flattenAction = layerMenu->addAction(QStringLiteral("Flatten Image"));
+    QAction *flattenAction = layerMenu->addAction(ui::text("Flatten Image"));
     connect(flattenAction, &QAction::triggered, this, [this] { flattenCommand(); });
     layerMenu->addSeparator();
-    QAction *addMaskAction = layerMenu->addAction(QStringLiteral("Add Layer Mask"));
+    QAction *addMaskAction = layerMenu->addAction(ui::text("Add Layer Mask"));
     connect(addMaskAction, &QAction::triggered, this, [this] { maskCommand(0); });
-    QAction *maskFromSelection = layerMenu->addAction(QStringLiteral("Add Mask from Selection"));
+    QAction *maskFromSelection = layerMenu->addAction(ui::text("Add Mask from Selection"));
     connect(maskFromSelection, &QAction::triggered, this, [this] { maskCommand(1); });
-    QAction *deleteMaskAction = layerMenu->addAction(QStringLiteral("Delete Layer Mask"));
+    QAction *deleteMaskAction = layerMenu->addAction(ui::text("Delete Layer Mask"));
     connect(deleteMaskAction, &QAction::triggered, this, [this] { maskCommand(2); });
-    QAction *invertMaskAction = layerMenu->addAction(QStringLiteral("Invert Mask"));
+    QAction *invertMaskAction = layerMenu->addAction(ui::text("Invert Mask"));
     connect(invertMaskAction, &QAction::triggered, this, [this] { maskCommand(3); });
-    QAction *applyMaskAction = layerMenu->addAction(QStringLiteral("Apply Mask"));
+    QAction *applyMaskAction = layerMenu->addAction(ui::text("Apply Mask"));
     connect(applyMaskAction, &QAction::triggered, this, [this] { maskCommand(4); });
-    QAction *blurMaskAction = layerMenu->addAction(QStringLiteral("Blur Mask…"));
+    QAction *blurMaskAction = layerMenu->addAction(ui::text("Blur Mask…"));
     connect(blurMaskAction, &QAction::triggered, this, [this] { blurMaskCommand(); });
-    QAction *maskSelectionAction = layerMenu->addAction(QStringLiteral("Select Mask"));
+    QAction *maskSelectionAction = layerMenu->addAction(ui::text("Select Mask"));
     connect(maskSelectionAction, &QAction::triggered, this, [this] { selectMaskCommand(); });
     // Option-clicking a mask thumbnail does this in the original; here it is a checkable command.
-    QAction *maskAloneAction = layerMenu->addAction(QStringLiteral("Show Mask Alone"));
+    QAction *maskAloneAction = layerMenu->addAction(ui::text("Show Mask Alone"));
     maskAloneAction->setCheckable(true);
     maskAloneAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+M")));
     connect(maskAloneAction, &QAction::triggered, this, [this] { toggleMaskAloneCommand(); });
     registerAction(QStringLiteral("layer.maskAlone"), maskAloneAction);
     // The chain between the layer and mask thumbnails, as a command.
-    QAction *maskLinkAction = layerMenu->addAction(QStringLiteral("Link Mask"));
+    QAction *maskLinkAction = layerMenu->addAction(ui::text("Link Mask"));
     maskLinkAction->setCheckable(true);
     connect(maskLinkAction, &QAction::triggered, this, [this] { maskLinkCommand(); });
     registerAction(QStringLiteral("layer.maskLink"), maskLinkAction);
     layerMenu->addSeparator();
-    QAction *paintMaskAction = layerMenu->addAction(QStringLiteral("Paint on Mask"));
+    QAction *paintMaskAction = layerMenu->addAction(ui::text("Paint on Mask"));
     paintMaskAction->setCheckable(true);
     connect(paintMaskAction, &QAction::toggled, this, [this](bool on) { m_paintOnMask = on; });
 
     // Select > Modify, wired to the kernels that already live in comp::Selection.
-    QMenu *selectMenu = m_menuBar->addMenu(QStringLiteral("Se&lect"));
-    m_subjectAction = selectMenu->addAction(QStringLiteral("Subject"));
+    QMenu *selectMenu = m_menuBar->addMenu(ui::text("Se&lect"));
+    m_subjectAction = selectMenu->addAction(ui::text("Subject"));
     m_subjectAction->setToolTip(
         QStringLiteral("A rough subject selection from the subject estimate, not a segmentation model."));
     connect(m_subjectAction, &QAction::triggered, this, [this] { selectSubjectCommand(); });
     selectMenu->addSeparator();
-    m_featherAction = selectMenu->addAction(QStringLiteral("Feather…"));
+    m_featherAction = selectMenu->addAction(ui::text("Feather…"));
     connect(m_featherAction, &QAction::triggered, this, [this] { featherSelectionCommand(); });
-    m_expandAction = selectMenu->addAction(QStringLiteral("Expand…"));
+    m_expandAction = selectMenu->addAction(ui::text("Expand…"));
     connect(m_expandAction, &QAction::triggered, this, [this] { expandSelectionCommand(); });
-    m_contractAction = selectMenu->addAction(QStringLiteral("Contract…"));
+    m_contractAction = selectMenu->addAction(ui::text("Contract…"));
     connect(m_contractAction, &QAction::triggered, this, [this] { contractSelectionCommand(); });
 
-    QMenu *tools = m_menuBar->addMenu(QStringLiteral("&Tools"));    const auto addTool = [this, tools](const QString &label, CanvasView::Tool tool, const QKeySequence &key) {
+    QMenu *tools = m_menuBar->addMenu(ui::text("&Tools"));    const auto addTool = [this, tools](const QString &label, CanvasView::Tool tool, const QKeySequence &key) {
         QAction *action = tools->addAction(label);
         action->setCheckable(true);
         action->setShortcut(key);
@@ -1241,23 +1242,23 @@ void MainWindow::buildMenus()
         return box;
     };
     // The tool header: which tool is active, then its numbers, draggable like the original.
-    m_toolHeader = new QLabel(QStringLiteral("Brush"), brushBar);
+    m_toolHeader = new QLabel(ui::text("Brush"), brushBar);
     QFont headerFont = m_toolHeader->font();
     headerFont.setBold(true);
     m_toolHeader->setFont(headerFont);
     m_toolHeader->setMinimumWidth(80);
     brushBar->addWidget(m_toolHeader);
-    m_brushSize = addSpin(QStringLiteral("Size"), m_brush.diameter, 1, 2000, 5);
-    m_brushHardness = addSpin(QStringLiteral("Hardness"), m_brush.hardness * 100, 0, 100, 5);
-    m_brushOpacity = addSpin(QStringLiteral("Opacity"), m_brush.opacity * 100, 1, 100, 5);
+    m_brushSize = addSpin(ui::text("Size"), m_brush.diameter, 1, 2000, 5);
+    m_brushHardness = addSpin(ui::text("Hardness"), m_brush.hardness * 100, 0, 100, 5);
+    m_brushOpacity = addSpin(ui::text("Opacity"), m_brush.opacity * 100, 1, 100, 5);
     // The Smudge tool's strength, as a percentage: how much of the dragged color each dab carries.
-    brushBar->addWidget(new QLabel(QStringLiteral("Strength ")));
+    brushBar->addWidget(new QLabel(ui::text("Strength ")));
     m_smudgeStrengthSlider = new QSlider(Qt::Horizontal, brushBar);
     m_smudgeStrengthSlider->setObjectName(QStringLiteral("smudgeStrength"));
     m_smudgeStrengthSlider->setRange(0, 100);
     m_smudgeStrengthSlider->setValue(int(m_smudgeStrength * 100 + 0.5));
     m_smudgeStrengthSlider->setFixedWidth(80);
-    m_smudgeStrengthSlider->setToolTip(QStringLiteral("Smudge strength"));
+    m_smudgeStrengthSlider->setToolTip(ui::text("Smudge strength"));
     brushBar->addWidget(m_smudgeStrengthSlider);
     auto *smudgeStrengthValue = new QLabel(brushBar);
     smudgeStrengthValue->setMinimumWidth(30);
@@ -1271,11 +1272,11 @@ void MainWindow::buildMenus()
     // the spot from the texture around it, Proximity Match copies the nearest patch whose
     // surroundings match. The choice goes to the next stroke.
     brushBar->addSeparator();
-    brushBar->addWidget(new QLabel(QStringLiteral("Heal ")));
+    brushBar->addWidget(new QLabel(ui::text("Heal ")));
     m_healModeCombo = new QComboBox(brushBar);
     m_healModeCombo->setObjectName(QStringLiteral("healMode"));
-    m_healModeCombo->addItem(QStringLiteral("Content-Aware"));
-    m_healModeCombo->addItem(QStringLiteral("Proximity Match"));
+    m_healModeCombo->addItem(ui::text("Content-Aware"));
+    m_healModeCombo->addItem(ui::text("Proximity Match"));
     m_healModeCombo->setToolTip(QStringLiteral(
         "Create (Content-Aware): rebuilds the healed spot from the texture around it.\n"
         "Proximity: copies texture from the nearest patch whose surroundings match.\n"
@@ -1286,24 +1287,24 @@ void MainWindow::buildMenus()
     brushBar->addWidget(m_healModeCombo);
     // The Shape tool's own controls: a corner radius (0 draws a plain rectangle, more rounds the
     // corners until it is a pill) and whether it draws an ellipse instead.
-    m_blurRadiusSpin = addSpin(QStringLiteral("Blur Radius"), 8, 1, 200, 10);
-    m_shapeRadius = addSpin(QStringLiteral("Radius"), m_shapeCornerRadius, 0, 4000, 5);
+    m_blurRadiusSpin = addSpin(ui::text("Blur Radius"), 8, 1, 200, 10);
+    m_shapeRadius = addSpin(ui::text("Radius"), m_shapeCornerRadius, 0, 4000, 5);
     m_blurRadiusSpin->setObjectName(QStringLiteral("blurRadius"));
     connect(m_blurRadiusSpin, &QDoubleSpinBox::valueChanged, this, [this](double value) { m_blurRadius = value; });
     m_shapeRadius->setObjectName(QStringLiteral("shapeRadius"));
     connect(m_shapeRadius, &QDoubleSpinBox::valueChanged, this, [this](double value) { m_shapeCornerRadius = value; });
     // A line is the Shape tool drawing a stroke along the drag rather than a box.
-    auto *shapeLine = new QCheckBox(QStringLiteral("Line"), brushBar);
+    auto *shapeLine = new QCheckBox(ui::text("Line"), brushBar);
     shapeLine->setObjectName(QStringLiteral("shapeLine"));
     connect(shapeLine, &QCheckBox::toggled, this, [this](bool on) { m_shapeLine = on; });
     brushBar->addWidget(shapeLine);
-    auto *shapeEllipse = new QCheckBox(QStringLiteral("Ellipse"), brushBar);
+    auto *shapeEllipse = new QCheckBox(ui::text("Ellipse"), brushBar);
     shapeEllipse->setObjectName(QStringLiteral("shapeEllipse"));
     connect(shapeEllipse, &QCheckBox::toggled, this, [this](bool on) { m_shapeEllipse = on; });
     brushBar->addWidget(shapeEllipse);
     // Continuous corners: the rectangle rounds into its edges instead of meeting round corners, as
     // the original's Smoothing does.
-    auto *shapeSmoothing = new QCheckBox(QStringLiteral("Smoothing"), brushBar);
+    auto *shapeSmoothing = new QCheckBox(ui::text("Smoothing"), brushBar);
     shapeSmoothing->setObjectName(QStringLiteral("shapeSmoothing"));
     connect(shapeSmoothing, &QCheckBox::toggled, this, [this](bool on) { m_shapeSmoothing = on; });
     brushBar->addWidget(shapeSmoothing);
@@ -1312,9 +1313,9 @@ void MainWindow::buildMenus()
     // does. It is a setting of the tool, not of the layer: the pixels are the shape.
     m_shapeStyleCombo = new QComboBox(brushBar);
     m_shapeStyleCombo->setObjectName(QStringLiteral("shapeStyle"));
-    m_shapeStyleCombo->addItems({ QStringLiteral("Fill"), QStringLiteral("Stroke"),
+    m_shapeStyleCombo->addItems({ ui::text("Fill"), ui::text("Stroke"),
                                   QStringLiteral("Fill + Stroke") });
-    m_shapeStyleCombo->setToolTip(QStringLiteral("Fill the shape, outline it, or both."));
+    m_shapeStyleCombo->setToolTip(ui::text("Fill the shape, outline it, or both."));
     connect(m_shapeStyleCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
         if (!m_canvas)
             return;
@@ -1323,9 +1324,9 @@ void MainWindow::buildMenus()
                                              : CanvasView::ShapeStyle::Fill);
     });
     brushBar->addWidget(m_shapeStyleCombo);
-    m_shapeStrokeSpin = addSpin(QStringLiteral("Stroke"), 2, 1, 100, 5);
+    m_shapeStrokeSpin = addSpin(ui::text("Stroke"), 2, 1, 100, 5);
     m_shapeStrokeSpin->setObjectName(QStringLiteral("shapeStrokeWidth"));
-    m_shapeStrokeSpin->setToolTip(QStringLiteral("Outline width in document pixels."));
+    m_shapeStrokeSpin->setToolTip(ui::text("Outline width in document pixels."));
     connect(m_shapeStrokeSpin, &QDoubleSpinBox::valueChanged, this, [this](double value) {
         if (m_canvas)
             m_canvas->setShapeStrokeWidth(value);
@@ -1333,22 +1334,22 @@ void MainWindow::buildMenus()
     m_brushSize->setObjectName(QStringLiteral("brushSize"));
     m_brushHardness->setObjectName(QStringLiteral("brushHardness"));
     m_brushOpacity->setObjectName(QStringLiteral("brushOpacity"));
-    auto *eraseBox = new QCheckBox(QStringLiteral("Erase"), brushBar);
+    auto *eraseBox = new QCheckBox(ui::text("Erase"), brushBar);
     brushBar->addWidget(eraseBox);
     connect(eraseBox, &QCheckBox::toggled, this, [this](bool on) { m_brush.erase = on; });
     m_brushColorButton = new QPushButton(brushBar);
     m_brushColorButton->setFixedWidth(60);
-    m_brushColorButton->setToolTip(QStringLiteral("Brush color"));
+    m_brushColorButton->setToolTip(ui::text("Brush color"));
     // The wand's own controls, beside the brush's.
     brushBar->addSeparator();
-    brushBar->addWidget(new QLabel(QStringLiteral("Wand ")));
+    brushBar->addWidget(new QLabel(ui::text("Wand ")));
     auto *tolerance = new ScrubSpinBox(brushBar);
     tolerance->setRange(0, 255);
     tolerance->setDecimals(0);
     tolerance->setValue(m_wandTolerance);
     tolerance->setFixedWidth(70);
     brushBar->addWidget(tolerance);
-    brushBar->addWidget(new QLabel(QStringLiteral("Radius ")));
+    brushBar->addWidget(new QLabel(ui::text("Radius ")));
     auto *wandRadius = new ScrubSpinBox(brushBar);
     wandRadius->setRange(0, 100);
     wandRadius->setDecimals(0);
@@ -1356,7 +1357,7 @@ void MainWindow::buildMenus()
     wandRadius->setFixedWidth(60);
     brushBar->addWidget(wandRadius);
     connect(wandRadius, &QDoubleSpinBox::valueChanged, this, [this](double value) { m_wandRadius = int(value); });
-    auto *globalWand = new QCheckBox(QStringLiteral("Global"), brushBar);
+    auto *globalWand = new QCheckBox(ui::text("Global"), brushBar);
     brushBar->addWidget(globalWand);
     connect(tolerance, &QDoubleSpinBox::valueChanged, this, [this](double value) { m_wandTolerance = int(value); });
     connect(globalWand, &QCheckBox::toggled, this, [this](bool on) { m_wandGlobal = on; });
@@ -1418,15 +1419,15 @@ void MainWindow::buildMenus()
         syncColorDock();
     });
 
-    QMenu *filterMenu = m_menuBar->addMenu(QStringLiteral("Fi&lter"));
-    QAction *contentAwareAction = filterMenu->addAction(QStringLiteral("Content-Aware Fill"));
+    QMenu *filterMenu = m_menuBar->addMenu(ui::text("Fi&lter"));
+    QAction *contentAwareAction = filterMenu->addAction(ui::text("Content-Aware Fill"));
     contentAwareAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+F")));
     connect(contentAwareAction, &QAction::triggered, this, [this] { contentAwareFillCommand(); });
     registerAction(QStringLiteral("filter.contentAware"), contentAwareAction);
     // Remove Background has no Vision here, so it runs the subject estimate on the CPU. The menu
     // text says it is an approximation rather than letting the entry pretend to be a model.
     QAction *removeBackgroundAction =
-        filterMenu->addAction(QStringLiteral("Remove Background (Subject Estimate)"));
+        filterMenu->addAction(ui::text("Remove Background (Subject Estimate)"));
     removeBackgroundAction->setToolTip(
         QStringLiteral("Approximate: clears the pixels the subject estimate does not pick, instead of "
                        "using a segmentation model."));
@@ -1440,7 +1441,7 @@ void MainWindow::buildMenus()
         comp::FilterKind::ColorBalance,
     };
     for (comp::FilterKind kind : kinds) {
-        QAction *action = filterMenu->addAction(comp::filterKindName(kind) + QStringLiteral("…"));
+        QAction *action = filterMenu->addAction(comp::filterKindName(kind) + ui::text("…"));
         connect(action, &QAction::triggered, this, [this, kind] { applyFilterCommand(kind); });
     }
 }
@@ -1657,7 +1658,7 @@ void MainWindow::refreshTabs(){
             }
         }
         m_tabPill->setText(comp::tabOverflowLabel(layout.hidden.size()));
-        m_tabPill->setToolTip(names.join(QStringLiteral(", ")));
+        m_tabPill->setToolTip(names.join(ui::text(", ")));
         m_tabPill->setVisible(!layout.hidden.isEmpty());
     }
 }
@@ -1748,7 +1749,7 @@ void MainWindow::importPhotoshopFile(const QString &path)
     updateStatus();
     updateActions();
     if (!notes.isEmpty())
-        QMessageBox::information(this, QStringLiteral("Imported Photoshop File"), notes.join(QLatin1Char('\n')));
+        QMessageBox::information(this, ui::text("Imported Photoshop File"), notes.join(QLatin1Char('\n')));
 }
 
 void MainWindow::clickNavigator(double fraction)
@@ -1864,12 +1865,12 @@ void MainWindow::applyPickerColor()
     if (m_foregroundSwatch) {
         m_foregroundSwatch->setStyleSheet(
             QStringLiteral("background: %1; border: %2").arg(m_foreground.name(), m_editingBackground ? border : active));
-        m_foregroundSwatch->setToolTip(QStringLiteral("Foreground color %1").arg(foregroundHex()));
+        m_foregroundSwatch->setToolTip(ui::text("Foreground color %1").arg(foregroundHex()));
     }
     if (m_backgroundSwatch) {
         m_backgroundSwatch->setStyleSheet(
             QStringLiteral("background: %1; border: %2").arg(m_background.name(), m_editingBackground ? active : border));
-        m_backgroundSwatch->setToolTip(QStringLiteral("Background color %1").arg(backgroundHex()));
+        m_backgroundSwatch->setToolTip(ui::text("Background color %1").arg(backgroundHex()));
     }
     // Painting follows the foreground swatch, and so does the tool bar's color button.
     if (!m_editingBackground) {
@@ -1905,12 +1906,12 @@ void MainWindow::syncColorDock()
     if (m_foregroundSwatch) {
         m_foregroundSwatch->setStyleSheet(
             QStringLiteral("background: %1; border: %2").arg(m_foreground.name(), m_editingBackground ? border : activeBorder));
-        m_foregroundSwatch->setToolTip(QStringLiteral("Foreground color %1").arg(foregroundHex()));
+        m_foregroundSwatch->setToolTip(ui::text("Foreground color %1").arg(foregroundHex()));
     }
     if (m_backgroundSwatch) {
         m_backgroundSwatch->setStyleSheet(
             QStringLiteral("background: %1; border: %2").arg(m_background.name(), m_editingBackground ? activeBorder : border));
-        m_backgroundSwatch->setToolTip(QStringLiteral("Background color %1").arg(backgroundHex()));
+        m_backgroundSwatch->setToolTip(ui::text("Background color %1").arg(backgroundHex()));
     }
     if (!m_editingBackground) {
         m_brush.color = m_foreground;
@@ -1947,8 +1948,8 @@ void MainWindow::updateNavigator()
         return;
     if (!doc().hasProject) {
         m_navigator->setPixmap(QPixmap());
-        m_navigator->setText(QStringLiteral("No document"));
-        m_navigatorInfo->setText(QStringLiteral("No document"));
+        m_navigator->setText(ui::text("No document"));
+        m_navigatorInfo->setText(ui::text("No document"));
         return;
     }
     const QImage &composite = m_flattened;
@@ -1976,7 +1977,7 @@ void MainWindow::updateNavigator()
         const QSignalBlocker blocker(m_navigatorZoom);
         m_navigatorZoom->setValue(int(std::lround(comp::sliderFractionForZoom(m_canvas->zoom()) * 1000.0)));
     }
-    m_navigatorInfo->setText(QStringLiteral("%1 × %2  ·  %3%")
+    m_navigatorInfo->setText(ui::text("%1 × %2  ·  %3%")
                                  .arg(doc().project.manifest.width)
                                  .arg(doc().project.manifest.height)
                                  .arg(int(std::lround(m_canvas->zoom() * 100))));
@@ -2180,7 +2181,7 @@ void MainWindow::updateStatus()
     if (m_contractAction)
         m_contractAction->setEnabled(hasSelection);
     if (!doc().hasProject) {
-        m_status->setText(QStringLiteral("No project open"));
+        m_status->setText(ui::text("No project open"));
         return;
     }
     QString text = QStringLiteral("%1 × %2 · %3%")
@@ -2286,7 +2287,7 @@ bool MainWindow::maybeSave()
 {
     if (!doc().hasProject || !doc().dirty)
         return true;
-    const auto answer = QMessageBox::warning(this, QStringLiteral("Save changes?"),
+    const auto answer = QMessageBox::warning(this, ui::text("Save changes?"),
                                              QStringLiteral("This project has unsaved changes. Save them first?"),
                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
     if (answer == QMessageBox::Cancel)
@@ -2429,11 +2430,11 @@ void MainWindow::refreshRecentMenu()
         });
     }
     if (m_recentFiles.isEmpty()) {
-        QAction *empty = m_recentMenu->addAction(QStringLiteral("No Recent Files"));
+        QAction *empty = m_recentMenu->addAction(ui::text("No Recent Files"));
         empty->setEnabled(false);
     }
     m_recentMenu->addSeparator();
-    QAction *clear = m_recentMenu->addAction(QStringLiteral("Clear Menu"));
+    QAction *clear = m_recentMenu->addAction(ui::text("Clear Menu"));
     clear->setEnabled(!m_recentFiles.isEmpty());
     connect(clear, &QAction::triggered, this, [this] { clearRecentFiles(); });
 }
@@ -3073,11 +3074,11 @@ void MainWindow::newGuideCommand()
     if (!doc().hasProject)
         return;
     QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("New Guide"));
+    dialog.setWindowTitle(ui::text("New Guide"));
     auto *form = new QFormLayout(&dialog);
     auto *orientation = new QComboBox(&dialog);
-    orientation->addItem(QStringLiteral("Horizontal (a row)"));
-    orientation->addItem(QStringLiteral("Vertical (a column)"));
+    orientation->addItem(ui::text("Horizontal (a row)"));
+    orientation->addItem(ui::text("Vertical (a column)"));
     form->addRow(QStringLiteral("Orientation"), orientation);
     auto *position = new QDoubleSpinBox(&dialog);
     position->setRange(0, 30000);
@@ -3315,23 +3316,23 @@ void MainWindow::applyCrop(const QRectF &rect){
     // The dialog edits its own copy: the document is untouched until the Crop button is pressed.
     QRect chosen = bounds;
     QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("Crop"));
+    dialog.setWindowTitle(ui::text("Crop"));
     auto *form = new QFormLayout(&dialog);
     auto *sizeLabel = new QLabel(&dialog);
     sizeLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     form->addRow(QStringLiteral("Selection"), sizeLabel);
     auto *ratioBox = new QComboBox(&dialog);
     // Free keeps the dragged rectangle; a fixed ratio refits it about its center.
-    ratioBox->addItem(QStringLiteral("Free"), 0.0);
-    ratioBox->addItem(QStringLiteral("1:1"), 1.0);
-    ratioBox->addItem(QStringLiteral("4:3"), 4.0 / 3.0);
-    ratioBox->addItem(QStringLiteral("3:2"), 3.0 / 2.0);
-    ratioBox->addItem(QStringLiteral("16:9"), 16.0 / 9.0);
+    ratioBox->addItem(ui::text("Free"), 0.0);
+    ratioBox->addItem(ui::text("1:1"), 1.0);
+    ratioBox->addItem(ui::text("4:3"), 4.0 / 3.0);
+    ratioBox->addItem(ui::text("3:2"), 3.0 / 2.0);
+    ratioBox->addItem(ui::text("16:9"), 16.0 / 9.0);
     if (canvasRect.height() > 0)
-        ratioBox->addItem(QStringLiteral("Original"), double(canvasRect.width()) / canvasRect.height());
+        ratioBox->addItem(ui::text("Original"), double(canvasRect.width()) / canvasRect.height());
     form->addRow(QStringLiteral("Ratio"), ratioBox);
     const auto showSize = [&] {
-        sizeLabel->setText(QStringLiteral("%1 × %2 px").arg(chosen.width()).arg(chosen.height()));
+        sizeLabel->setText(ui::text("%1 × %2 px").arg(chosen.width()).arg(chosen.height()));
     };
     connect(ratioBox, &QComboBox::currentIndexChanged, &dialog, [&](int) {
         const double ratio = ratioBox->currentData().toDouble();
@@ -3420,7 +3421,7 @@ void MainWindow::clearTextPreview()
 bool MainWindow::askTextRecord(comp::TextLayerRecord *record, const QUuid &previewLayer)
 {
     QDialog dialog(this);
-    dialog.setWindowTitle(record->text.isEmpty() ? QStringLiteral("Type") : QStringLiteral("Edit Text"));
+    dialog.setWindowTitle(record->text.isEmpty() ? ui::text("Type") : ui::text("Edit Text"));
     auto *form = new QFormLayout(&dialog);
     auto *text = new QPlainTextEdit(&dialog);
     text->setPlainText(record->text.isEmpty() ? QStringLiteral("Text") : record->text);
@@ -3431,7 +3432,7 @@ bool MainWindow::askTextRecord(comp::TextLayerRecord *record, const QUuid &previ
     size->setDecimals(0);
     size->setValue(record->pointSize > 0 ? record->pointSize : m_textSize);
     form->addRow(QStringLiteral("Size"), size);
-    auto *colorButton = new QPushButton(QStringLiteral("Color…"), &dialog);
+    auto *colorButton = new QPushButton(ui::text("Color…"), &dialog);
     QColor chosen = record->color.isValid() ? record->color : m_brush.color;
     colorButton->setStyleSheet(QStringLiteral("background: %1").arg(chosen.name()));
     form->addRow(QStringLiteral("Color"), colorButton);
@@ -3451,7 +3452,7 @@ bool MainWindow::askTextRecord(comp::TextLayerRecord *record, const QUuid &previ
         if (!previewLayer.isNull())
             previewTextDraft(previewLayer, draft());
     };
-    auto *colorSelection = new QPushButton(QStringLiteral("Color selection"), &dialog);
+    auto *colorSelection = new QPushButton(ui::text("Color selection"), &dialog);
     form->addRow(QString(), colorSelection);
     connect(colorSelection, &QPushButton::clicked, &dialog, [&] {
         const QTextCursor cursor = text->textCursor();
@@ -3477,7 +3478,7 @@ bool MainWindow::askTextRecord(comp::TextLayerRecord *record, const QUuid &previ
         if (picked.pointSizeF() > 0)
             size->setValue(picked.pointSizeF());
     });
-    auto *fontSelection = new QPushButton(QStringLiteral("Font selection"), &dialog);
+    auto *fontSelection = new QPushButton(ui::text("Font selection"), &dialog);
     form->addRow(QString(), fontSelection);
     connect(fontSelection, &QPushButton::clicked, &dialog, [&] {
         const QTextCursor cursor = text->textCursor();
@@ -3492,10 +3493,10 @@ bool MainWindow::askTextRecord(comp::TextLayerRecord *record, const QUuid &previ
         runs.push_back(run);
     });
     auto *alignBox = new QComboBox(&dialog);
-    alignBox->addItems({ QStringLiteral("Left"), QStringLiteral("Center"), QStringLiteral("Right") });
+    alignBox->addItems({ ui::text("Left"), ui::text("Center"), ui::text("Right") });
     alignBox->setCurrentIndex(int(record->alignment));
     form->addRow(QStringLiteral("Align"), alignBox);
-    auto *boxed = new QCheckBox(QStringLiteral("Paragraph box"), &dialog);
+    auto *boxed = new QCheckBox(ui::text("Paragraph box"), &dialog);
     boxed->setChecked(record->frame.has_value());
     form->addRow(QString(), boxed);
     auto *boxWidth = new QDoubleSpinBox(&dialog);
@@ -3509,7 +3510,7 @@ bool MainWindow::askTextRecord(comp::TextLayerRecord *record, const QUuid &previ
     connect(colorButton, &QPushButton::clicked, &dialog, [&] {
         const QColor before = chosen;
         QColorDialog picker(chosen, &dialog);
-        picker.setWindowTitle(QStringLiteral("Text Color"));
+        picker.setWindowTitle(ui::text("Text Color"));
         connect(&picker, &QColorDialog::currentColorChanged, &dialog, [&](const QColor &picked) {
             if (!picked.isValid())
                 return;
@@ -3968,11 +3969,11 @@ void MainWindow::canvasSizeCommand()
     if (!doc().hasProject)
         return;
     bool ok = false;
-    const int width = QInputDialog::getInt(this, QStringLiteral("Canvas Size"), QStringLiteral("Width"),
+    const int width = QInputDialog::getInt(this, ui::text("Canvas Size"), ui::text("Width"),
                                            doc().project.manifest.width, 1, 30'000, 1, &ok);
     if (!ok)
         return;
-    const int height = QInputDialog::getInt(this, QStringLiteral("Canvas Size"), QStringLiteral("Height"),
+    const int height = QInputDialog::getInt(this, ui::text("Canvas Size"), ui::text("Height"),
                                             doc().project.manifest.height, 1, 30'000, 1, &ok);
     if (!ok)
         return;
@@ -3996,11 +3997,11 @@ void MainWindow::imageSizeCommand()
     if (!doc().hasProject)
         return;
     bool ok = false;
-    const int width = QInputDialog::getInt(this, QStringLiteral("Image Size"), QStringLiteral("Width"),
+    const int width = QInputDialog::getInt(this, ui::text("Image Size"), ui::text("Width"),
                                            doc().project.manifest.width, 1, 30'000, 1, &ok);
     if (!ok)
         return;
-    const int height = QInputDialog::getInt(this, QStringLiteral("Image Size"), QStringLiteral("Height"),
+    const int height = QInputDialog::getInt(this, ui::text("Image Size"), ui::text("Height"),
                                             doc().project.manifest.height, 1, 30'000, 1, &ok);
     if (!ok)
         return;
@@ -4090,7 +4091,7 @@ void MainWindow::transformLayerCommand()
     comp::LayerRecord &layer = doc().project.manifest.layers[index];
 
     QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("Transform Layer"));
+    dialog.setWindowTitle(ui::text("Transform Layer"));
     auto *form = new QFormLayout(&dialog);
     const auto addSpin = [&](const QString &label, double value, double low, double high, int decimals) {
         auto *box = new QDoubleSpinBox(&dialog);
@@ -4100,11 +4101,11 @@ void MainWindow::transformLayerCommand()
         form->addRow(label, box);
         return box;
     };
-    auto *x = addSpin(QStringLiteral("X"), layer.transform.origin.x(), -1'000'000, 1'000'000, 1);
-    auto *y = addSpin(QStringLiteral("Y"), layer.transform.origin.y(), -1'000'000, 1'000'000, 1);
-    auto *w = addSpin(QStringLiteral("Width"), layer.transform.size.width(), 1, 300'000, 1);
-    auto *h = addSpin(QStringLiteral("Height"), layer.transform.size.height(), 1, 300'000, 1);
-    auto *angle = addSpin(QStringLiteral("Angle"), layer.transform.rotation, -360, 360, 1);
+    auto *x = addSpin(ui::text("X"), layer.transform.origin.x(), -1'000'000, 1'000'000, 1);
+    auto *y = addSpin(ui::text("Y"), layer.transform.origin.y(), -1'000'000, 1'000'000, 1);
+    auto *w = addSpin(ui::text("Width"), layer.transform.size.width(), 1, 300'000, 1);
+    auto *h = addSpin(ui::text("Height"), layer.transform.size.height(), 1, 300'000, 1);
+    auto *angle = addSpin(ui::text("Angle"), layer.transform.rotation, -360, 360, 1);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
@@ -4264,7 +4265,7 @@ void MainWindow::importImagesCommand()
     updateTitle();
     updateActions();
     if (!failures.isEmpty())
-        QMessageBox::information(this, QStringLiteral("Import Images"),
+        QMessageBox::information(this, ui::text("Import Images"),
                                  failures.join(QStringLiteral("\n")));
 }
 
@@ -4274,7 +4275,7 @@ void MainWindow::blurMaskCommand()
     if (index < 0)
         return;
     bool accepted = false;
-    const double radius = QInputDialog::getDouble(this, QStringLiteral("Blur Mask"),
+    const double radius = QInputDialog::getDouble(this, ui::text("Blur Mask"),
                                                   QStringLiteral("Radius (pixels):"), 4.0, 0.1, 100.0, 1,
                                                   &accepted);
     if (!accepted)
@@ -4420,12 +4421,12 @@ void MainWindow::showLayerMenu(const QPoint &position)
     if (!doc().hasProject)
         return;
     QMenu menu(this);
-    menu.addAction(QStringLiteral("New Layer"), this, [this] { newLayerCommand(); });
-    menu.addAction(QStringLiteral("Duplicate Layer"), this, [this] { duplicateLayerCommand(); });
-    menu.addAction(QStringLiteral("Rename Layer…"), this, [this] { renameLayerCommand(); });
-    menu.addAction(QStringLiteral("Delete Layer"), this, [this] { deleteLayerCommand(); });
+    menu.addAction(ui::text("New Layer"), this, [this] { newLayerCommand(); });
+    menu.addAction(ui::text("Duplicate Layer"), this, [this] { duplicateLayerCommand(); });
+    menu.addAction(ui::text("Rename Layer…"), this, [this] { renameLayerCommand(); });
+    menu.addAction(ui::text("Delete Layer"), this, [this] { deleteLayerCommand(); });
     menu.addSeparator();
-    menu.addAction(QStringLiteral("Merge Down"), this, [this] { mergeDownCommand(); });
+    menu.addAction(ui::text("Merge Down"), this, [this] { mergeDownCommand(); });
     menu.exec(position);
 }
 
@@ -4495,7 +4496,7 @@ void MainWindow::renameLayerCommand()
     if (index < 0)
         return;
     bool ok = false;
-    const QString name = QInputDialog::getText(this, QStringLiteral("Rename Layer"), QStringLiteral("Name"),
+    const QString name = QInputDialog::getText(this, ui::text("Rename Layer"), ui::text("Name"),
                                                QLineEdit::Normal, doc().project.manifest.layers[index].name, &ok);
     if (!ok || name.trimmed().isEmpty())
         return;
@@ -4829,9 +4830,9 @@ void MainWindow::colorRangeCommand()
     }
 
     QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("Color Range"));
+    dialog.setWindowTitle(ui::text("Color Range"));
     auto *form = new QFormLayout(&dialog);
-    auto *colorButton = new QPushButton(QStringLiteral("Pick Color…"), &dialog);
+    auto *colorButton = new QPushButton(ui::text("Pick Color…"), &dialog);
     QColor chosen = m_colorRangeInclude.isEmpty() ? QColor(255, 255, 255) : m_colorRangeInclude.first();
     colorButton->setStyleSheet(QStringLiteral("background: %1").arg(chosen.name()));
     form->addRow(QStringLiteral("Color"), colorButton);
@@ -4840,7 +4841,7 @@ void MainWindow::colorRangeCommand()
     fuzziness->setDecimals(0);
     fuzziness->setValue(m_colorRangeFuzziness);
     form->addRow(QStringLiteral("Fuzziness"), fuzziness);
-    auto *invertBox = new QCheckBox(QStringLiteral("Invert"), &dialog);
+    auto *invertBox = new QCheckBox(ui::text("Invert"), &dialog);
     form->addRow(QString(), invertBox);
     // Colors to leave out. The kernel rule is the original's: a pixel in range of the sampled color
     // and in range of no excluded one, so an excluded color near the sampled one takes its overlap
@@ -4858,8 +4859,8 @@ void MainWindow::colorRangeCommand()
     auto *excludeButtons = new QWidget(&dialog);
     auto *excludeLayout = new QHBoxLayout(excludeButtons);
     excludeLayout->setContentsMargins(0, 0, 0, 0);
-    auto *addExcluded = new QPushButton(QStringLiteral("Add…"), excludeButtons);
-    auto *removeExcluded = new QPushButton(QStringLiteral("Remove"), excludeButtons);
+    auto *addExcluded = new QPushButton(ui::text("Add…"), excludeButtons);
+    auto *removeExcluded = new QPushButton(ui::text("Remove"), excludeButtons);
     excludeLayout->addWidget(addExcluded);
     excludeLayout->addWidget(removeExcluded);
     excludeLayout->addStretch(1);
@@ -4960,7 +4961,7 @@ void MainWindow::featherSelectionCommand()
     if (!doc().hasProject || !doc().selection.isActive())
         return;
     QDialog dialog(this);
-    dialog.setWindowTitle(QStringLiteral("Feather Selection"));
+    dialog.setWindowTitle(ui::text("Feather Selection"));
     auto *form = new QFormLayout(&dialog);
     auto *radius = new ScrubSpinBox(&dialog);
     radius->setRange(0.1, 250);
@@ -4984,7 +4985,7 @@ void MainWindow::expandSelectionCommand()
     if (!doc().hasProject || !doc().selection.isActive())
         return;
     bool ok = false;
-    const int pixels = QInputDialog::getInt(this, QStringLiteral("Expand Selection"),
+    const int pixels = QInputDialog::getInt(this, ui::text("Expand Selection"),
                                             QStringLiteral("Expand By (pixels)"), m_expandPixels,
                                             1, 500, 1, &ok);
     if (!ok)
@@ -4998,7 +4999,7 @@ void MainWindow::contractSelectionCommand()
     if (!doc().hasProject || !doc().selection.isActive())
         return;
     bool ok = false;
-    const int pixels = QInputDialog::getInt(this, QStringLiteral("Contract Selection"),
+    const int pixels = QInputDialog::getInt(this, ui::text("Contract Selection"),
                                             QStringLiteral("Contract By (pixels)"), m_contractPixels,
                                             1, 500, 1, &ok);
     if (!ok)
@@ -5033,7 +5034,7 @@ bool MainWindow::askFilterSettings(comp::FilterKind kind, comp::FilterSettings *
     case comp::FilterKind::ProgressiveBlur: {
         first = addBox(QStringLiteral("From"), settings->progressiveFrom, 0, 250, 0.5);
         second = addBox(QStringLiteral("To"), settings->progressiveTo, 0, 250, 0.5);
-        radial = new QCheckBox(QStringLiteral("Radial"), &dialog);
+        radial = new QCheckBox(ui::text("Radial"), &dialog);
         radial->setChecked(settings->progressiveRadial);
         form->addRow(QString(), radial);
         break;

@@ -27,7 +27,26 @@ add_subdirectory(app)
 # the window shows, both part of the app target.
 target_sources(compositor PRIVATE
     app/TitleBar.cpp app/TitleBar.h
-    app/CursorPolicy.cpp app/CursorPolicy.h)
+    app/CursorPolicy.cpp app/CursorPolicy.h
+    app/Ui.h)
+
+# The interface strings go through ui::text, so the translation is an ordinary Qt one: a .ts file
+# beside the sources, compiled to .qm at build time. Without lrelease the program still builds and
+# shows its English source strings, which is also what an untranslated entry falls back to.
+find_program(QT_LRELEASE NAMES lrelease lrelease-qt6)
+if(QT_LRELEASE)
+    set(_qm_file "${CMAKE_BINARY_DIR}/compositor_zh_CN.qm")
+    add_custom_command(
+        OUTPUT "${_qm_file}"
+        COMMAND "${QT_LRELEASE}" "${CMAKE_CURRENT_SOURCE_DIR}/translations/compositor_zh_CN.ts" -qm "${_qm_file}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/translations/compositor_zh_CN.ts"
+        COMMENT "Compiling the Chinese translation"
+        VERBATIM)
+    target_sources(compositor PRIVATE "${_qm_file}")
+    target_compile_definitions(compositor PRIVATE COMP_QM_FILE="${_qm_file}")
+else()
+    message(STATUS "translations: lrelease not found, the interface stays English")
+endif()
 
 add_subdirectory(tools)
 

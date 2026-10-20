@@ -4,6 +4,7 @@
 #include "RawPreview.h"
 #include "Curve.h"
 #include "Scopes.h"
+#include "Ui.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -46,7 +47,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
     : QDialog(parent)
     , m_path(path)
 {
-    setWindowTitle(QStringLiteral("Develop “%1”").arg(QFileInfo(path).fileName()));
+    setWindowTitle(ui::text("Develop “%1”").arg(QFileInfo(path).fileName()));
     setModal(true);
     m_model = info.model;
     m_bitsPerSample = info.bitsPerSample;
@@ -82,7 +83,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
     layout->addWidget(m_scopes);
 
     // What the levels are doing at the ends of the range, on demand.
-    m_clipping = new QCheckBox(QStringLiteral("Show Clipping"), this);
+    m_clipping = new QCheckBox(ui::text("Show Clipping"), this);
     m_clipping->setObjectName(QStringLiteral("showClipping"));
     connect(m_clipping, &QCheckBox::toggled, this, [this](bool on) {
         m_showClipping = on;
@@ -91,7 +92,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
     layout->addWidget(m_clipping);
 
     // And what the sharpening mask keeps, on demand, which is how Masking is understood.
-    m_sharpMask = new QCheckBox(QStringLiteral("Show Mask"), this);
+    m_sharpMask = new QCheckBox(ui::text("Show Mask"), this);
     m_sharpMask->setObjectName(QStringLiteral("showMask"));
     connect(m_sharpMask, &QCheckBox::toggled, this, [this](bool on) {
         m_showMask = on;
@@ -99,7 +100,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
     });
     layout->addWidget(m_sharpMask);
 
-    m_status = new QLabel(QStringLiteral("%1 · %2 × %3 · %4-bit")
+    m_status = new QLabel(ui::text("%1 · %2 × %3 · %4-bit")
                               .arg(info.model.isEmpty() ? QStringLiteral("Camera raw") : info.model)
                               .arg(info.size.width())
                               .arg(info.size.height())
@@ -171,7 +172,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
     addSlider(QStringLiteral("Lens Vignette"), QString(), 0, -100.0, 100.0, QStringLiteral("lensVignette"));
     addSlider(QStringLiteral("Lens Midpoint"), QString(), 0, 0.0, 100.0, QStringLiteral("lensVignetteMidpoint"));
     addSlider(QStringLiteral("Lens Distortion"), QString(), 0, -100.0, 100.0, QStringLiteral("lensDistortion"));
-    m_removeChromatic = new QCheckBox(QStringLiteral("Remove Chromatic Aberration"), this);
+    m_removeChromatic = new QCheckBox(ui::text("Remove Chromatic Aberration"), this);
     m_removeChromatic->setObjectName(QStringLiteral("removeChromatic"));
     connect(m_removeChromatic, &QCheckBox::toggled, this, [this](bool on) {
         m_settings.optics.removeChromaticAberration = on;
@@ -180,7 +181,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
     m_sliderBox->addWidget(m_removeChromatic);
 
     // The lens profile: its own distortion and falloff, added to the sliders above.
-    m_lensProfile = new QCheckBox(QStringLiteral("Lens Profile"), this);
+    m_lensProfile = new QCheckBox(ui::text("Lens Profile"), this);
     m_lensProfile->setObjectName(QStringLiteral("lensProfile"));
     connect(m_lensProfile, &QCheckBox::toggled, this, [this](bool on) {
         m_settings.optics.lensProfile = on;
@@ -219,7 +220,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
     addSlider(QStringLiteral("Straighten"), QStringLiteral("°"), 1, -45.0, 45.0, QStringLiteral("geometryStraighten"));
     addSlider(QStringLiteral("Vertical"), QString(), 0, -100.0, 100.0, QStringLiteral("geometryVertical"));
     addSlider(QStringLiteral("Horizontal"), QString(), 0, -100.0, 100.0, QStringLiteral("geometryHorizontal"));
-    m_constrainCrop = new QCheckBox(QStringLiteral("Constrain Crop"), this);
+    m_constrainCrop = new QCheckBox(ui::text("Constrain Crop"), this);
     m_constrainCrop->setObjectName(QStringLiteral("constrainCrop"));
     connect(m_constrainCrop, &QCheckBox::toggled, this, [this](bool on) {
         m_settings.geometry.constrainCrop = on;
@@ -230,7 +231,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
     // Upright: the original reads guide lines the person draws; here the Straighten slider stands in
     // for the first one, so ticking this reads the picture the way Upright's guidance does and keeps
     // the two from being applied twice.
-    m_upright = new QCheckBox(QStringLiteral("Upright (read the picture)"), this);
+    m_upright = new QCheckBox(ui::text("Upright (read the picture)"), this);
     m_upright->setObjectName(QStringLiteral("upright"));
     connect(m_upright, &QCheckBox::toggled, this, [this](bool on) {
         if (on) {
@@ -251,7 +252,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
 
     // The RGB point curve, by preset: the panel offers what Camera Raw offers beside a dragged one.
     auto *curveRow = new QHBoxLayout();
-    auto *curveLabel = new QLabel(QStringLiteral("Point Curve"), this);
+    auto *curveLabel = new QLabel(ui::text("Point Curve"), this);
     curveLabel->setMinimumWidth(120);
     curveRow->addWidget(curveLabel);
     auto *curvePreset = new QComboBox(this);
@@ -270,7 +271,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
     m_sliderBox->addLayout(curveRow);
 
     if (m_settings.supportsLensCorrection) {
-        m_lensCorrection = new QCheckBox(QStringLiteral("Lens Correction"), this);
+        m_lensCorrection = new QCheckBox(ui::text("Lens Correction"), this);
         m_lensCorrection->setChecked(m_settings.lensCorrection);
         connect(m_lensCorrection, &QCheckBox::toggled, this, [this](bool on) {
             m_settings.lensCorrection = on;
@@ -279,7 +280,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
         m_sliderBox->addWidget(m_lensCorrection);
     }
     if (m_settings.supportsHighlightRecovery) {
-        m_highlightRecovery = new QCheckBox(QStringLiteral("Highlight Recovery"), this);
+        m_highlightRecovery = new QCheckBox(ui::text("Highlight Recovery"), this);
         m_highlightRecovery->setChecked(m_settings.highlightRecovery);
         connect(m_highlightRecovery, &QCheckBox::toggled, this, [this](bool on) {
             m_settings.highlightRecovery = on;
@@ -288,7 +289,7 @@ RawDevelopDialog::RawDevelopDialog(const QString &path, const comp::RawInfo &inf
         m_sliderBox->addWidget(m_highlightRecovery);
     }
 
-    m_sixteenBit = new QCheckBox(QStringLiteral("Keep 16-bit pixels"), this);
+    m_sixteenBit = new QCheckBox(ui::text("Keep 16-bit pixels"), this);
     m_sixteenBit->setChecked(info.bitsPerSample > 8);
     m_sliderBox->addWidget(m_sixteenBit);
 
@@ -720,8 +721,8 @@ void RawDevelopDialog::refreshPreview()
         ? m_previewCache.render(m_path, m_settings, kQuickPreview, &error)
         : gradePreview(kQuickPreview);
     if (quick.isNull()) {
-        m_status->setText(error.isEmpty() ? QStringLiteral("This raw cannot be developed.") : error);
-        m_preview->setText(QStringLiteral("No preview"));
+        m_status->setText(error.isEmpty() ? ui::text("This raw cannot be developed.") : error);
+        m_preview->setText(ui::text("No preview"));
         return;
     }
     showPreview(quick);
@@ -742,7 +743,7 @@ void RawDevelopDialog::refinePreview()
 
 void RawDevelopDialog::showPreview(const QImage &image)
 {
-    m_status->setText(QStringLiteral("%1 · %2 × %3 · %4-bit")
+    m_status->setText(ui::text("%1 · %2 × %3 · %4-bit")
                           .arg(m_model.isEmpty() ? QStringLiteral("Camera raw") : m_model)
                           .arg(image.width())
                           .arg(image.height())
@@ -764,7 +765,7 @@ void RawDevelopDialog::showScopes(const QImage &image)
     if (!m_scopes)
         return;
     if (image.isNull()) {
-        m_scopes->setText(QStringLiteral("No scope"));
+        m_scopes->setText(ui::text("No scope"));
         return;
     }
     // One slice per pixel column of the strip, so the scope lines up with the picture above it.
