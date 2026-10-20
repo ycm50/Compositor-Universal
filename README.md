@@ -2,6 +2,8 @@
 
 Compositor 的 Qt 6 / C++20 跨平台实现，位于原 Swift 工程内的 `universal/`，与原版并存、互不影响。
 
+仓库：<https://github.com/ycm50/Compositor-Universal>
+
 原版（macOS，SwiftUI + AppKit + Metal）：`../Compositor.xcodeproj`
 本版（Windows / macOS / Linux，Qt 6 + QRhi）：本目录
 
