@@ -7,6 +7,10 @@
 /// it as quads instead needs the canvas as a texture, which forces two canvases alternating, and that
 /// path faults inside the Intel Vulkan driver (see docs/PORTING.md 8b).
 ///
+/// A clipping stack gets a canvas of its own: its base and the layers clipped to it are drawn there,
+/// then that canvas is composited onto the main one once, with the base's blend mode and opacity and
+/// the base's coverage. That is what the CPU compositor does with a stack.
+///
 /// This file is only compiled when CMake found Qt's RHI headers, a shader builder and a Vulkan
 /// loader; otherwise `GpuCanvasNone.cpp` is compiled in its place, so no shared source needs a
 /// feature macro.
@@ -121,6 +125,80 @@ QImage asRgba(const QImage &image)
     return image.convertToFormat(QImage::Format_RGBA8888);
 }
 
+/// A coverage picture for a layer's own alpha, which is what a clipping stack hands down to the
+/// layers riding on it, and what a stack takes as its own alpha when it is composited.
+QImage coverageOf(const QImage &pixels)
+{
+    const QImage rgba = asRgba(pixels);
+    QImage coverage(rgba.size(), QImage::Format_RGBA8888);
+    for (int y = 0; y < rgba.height(); ++y) {
+        const uchar *from = rgba.constScanLine(y);
+        uchar *to = coverage.scanLine(y);
+        for (int x = 0; x < rgba.width(); ++x) {
+            const uchar alpha = from[x * 4 + 3];
+            to[x * 4 + 0] = alpha;
+            to[x * 4 + 1] = alpha;
+            to[x * 4 + 2] = alpha;
+            to[x * 4 + 3] = 255;
+        }
+    }
+    return coverage;
+}
+
+/// A storage canvas of the tile size, with the pass descriptor that lets it be cleared.
+struct Canvas {
+    QRhiTexture *texture = nullptr;
+    QRhiTextureRenderTarget *target = nullptr;
+    QRhiRenderPassDescriptor *pass = nullptr;
+    bool ownsPass = true;
+
+    bool create(QRhi *rhi, const QSize &size, QRhiRenderPassDescriptor *shared = nullptr)
+    {
+        texture = rhi->newTexture(QRhiTexture::RGBA8, size, 1,
+                                  QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource
+                                      | QRhiTexture::UsedWithLoadStore);
+        if (!texture->create())
+            return false;
+        target = rhi->newTextureRenderTarget({ QRhiColorAttachment(texture) });
+        if (shared) {
+            pass = shared;
+            ownsPass = false;
+        } else {
+            pass = target->newCompatibleRenderPassDescriptor();
+        }
+        target->setRenderPassDescriptor(pass);
+        return target->create();
+    }
+
+    void destroy()
+    {
+        if (target)
+            target->destroy();
+        if (pass && ownsPass)
+            pass->destroy();
+        if (texture)
+            texture->destroy();
+        target = nullptr;
+        pass = nullptr;
+        texture = nullptr;
+    }
+};
+
+/// One dispatch: which canvas it writes, what it reads, and how it blends.
+struct Step {
+    int canvas = 0;       ///< 0 the main canvas, 1 the clipping group's canvas.
+    int layer = -1;       ///< Index in `layers`, or -1 when the source is the group's canvas.
+    int sourceKind = 0;   ///< 0 the layer texture, 1 the group canvas.
+    int blend = 0;
+    float opacity = 1.0f;
+    int hasMask = 0;
+    int hasClip = 0;      ///< 0 none, 1 multiply the source alpha, 2 replace it.
+    QRhiTexture *clipTexture = nullptr;
+    QPointF clipOffset;   ///< Where the coverage picture sits, for the stack composite step.
+    QSize clipSize;
+    int clearance = 0;    ///< 1 to clear this canvas before the dispatch (the start of a group).
+};
+
 /// Composites one tile of the canvas and reads it back, straight alpha. `tile` is in document pixels;
 /// only that rectangle is drawn, so each tile is a small canvas.
 QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
@@ -132,26 +210,11 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         return QImage();
     }
 
-    // A canvas that a compute dispatch can write and that can then be read back. The render target
-    // flag is what lets it be cleared before the first layer.
-    QRhiTexture *canvas =
-        rhi->newTexture(QRhiTexture::RGBA8, size, 1,
-                        QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource
-                            | QRhiTexture::UsedWithLoadStore);
-    if (!canvas->create())
+    Canvas main;
+    Canvas group;
+    if (!main.create(rhi, size))
         return QImage();
-    QRhiTextureRenderTarget *clearTarget =
-        rhi->newTextureRenderTarget({ QRhiColorAttachment(canvas) });
-    QRhiRenderPassDescriptor *clearPass = clearTarget->newCompatibleRenderPassDescriptor();
-    clearTarget->setRenderPassDescriptor(clearPass);
-    if (!clearTarget->create())
-        return QImage();
-
-    // One uniform slot per layer, 256-byte aligned; the block itself is 48 bytes.
-    const int uniformSlot = 256;
-    QRhiBuffer *uniforms = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
-                                          uniformSlot * layers.size());
-    if (!uniforms->create())
+    if (!group.create(rhi, size, main.pass))
         return QImage();
 
     QRhiSampler *sampler = rhi->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest,
@@ -160,19 +223,16 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
     if (!sampler->create())
         return QImage();
 
-    // One transparent pixel stands in for a mask or a clipping shape a layer does not have, so the
-    // bindings always describe the same set of samplers.
+    // One transparent pixel stands in for a mask, a clipping shape or a layer texture a dispatch does
+    // not use, so every binding always describes the same six slots.
     QRhiTexture *blank = rhi->newTexture(QRhiTexture::RGBA8, QSize(1, 1), 1);
     if (!blank->create())
         return QImage();
 
-    QRhiComputePipeline *pipeline = rhi->newComputePipeline();
-    pipeline->setShaderStage({ QRhiShaderStage::Compute, shader });
-
     QVector<QRhiTexture *> layerTextures;
     QVector<QRhiTexture *> maskTextures;
     QVector<QRhiTexture *> clipTextures;
-    QVector<QRhiShaderResourceBindings *> bindings;
+    QVector<QRhiTexture *> coverageTextures;
     for (int index = 0; index < layers.size(); ++index) {
         const GpuLayer &layer = layers.at(index);
         QRhiTexture *texture = rhi->newTexture(QRhiTexture::RGBA8, layer.pixels.size(), 1);
@@ -196,101 +256,226 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         }
         clipTextures.append(clip);
 
+        // A layer that others are clipped to hands its coverage to the whole stack.
+        QRhiTexture *coverage = blank;
+        bool hasClipped = false;
+        for (int other = 0; other < layers.size(); ++other) {
+            if (layers.at(other).clipOf == index) {
+                hasClipped = true;
+                break;
+            }
+        }
+        if (hasClipped) {
+            coverage = rhi->newTexture(QRhiTexture::RGBA8, layer.pixels.size(), 1);
+            if (!coverage->create())
+                return QImage();
+        }
+        coverageTextures.append(coverage);
+    }
+
+    // The plan: what to dispatch and in which order. A base with layers clipped to it is drawn into
+    // the group canvas first, then composited onto the main canvas once.
+    QVector<Step> steps;
+    QVector<bool> handled(layers.size(), false);
+    for (int index = 0; index < layers.size(); ++index) {
+        if (handled.at(index) || layers.at(index).clipOf >= 0)
+            continue;
+        QVector<int> clipped;
+        for (int other = index + 1; other < layers.size(); ++other) {
+            if (layers.at(other).clipOf == index) {
+                clipped.append(other);
+                handled[other] = true;
+            }
+        }
+        const GpuLayer &base = layers.at(index);
+        if (clipped.isEmpty()) {
+            Step step;
+            step.canvas = 0;
+            step.layer = index;
+            step.blend = int(base.blend);
+            step.opacity = float(base.opacity);
+            step.hasMask = base.mask.isNull() ? 0 : 1;
+            step.hasClip = base.clipAlpha.isNull() ? 0 : 1;
+            step.clipTexture = clipTextures.at(index);
+            steps.append(step);
+            continue;
+        }
+        // The base goes into the group canvas on its own, then each layer clipped to it.
+        Step open;
+        open.canvas = 1;
+        open.layer = index;
+        open.clearance = 1;
+        open.opacity = 1.0f;
+        open.hasMask = base.mask.isNull() ? 0 : 1;
+        steps.append(open);
+        for (int clippedIndex : clipped) {
+            const GpuLayer &child = layers.at(clippedIndex);
+            Step step;
+            step.canvas = 1;
+            step.layer = clippedIndex;
+            step.blend = int(child.blend);
+            step.opacity = float(child.opacity);
+            step.hasMask = child.mask.isNull() ? 0 : 1;
+            step.hasClip = child.clipAlpha.isNull() ? 0 : 1;
+            step.clipTexture = clipTextures.at(clippedIndex);
+            steps.append(step);
+        }
+        // The stack, as one thing, with the base's mode, opacity and coverage.
+        Step composite;
+        composite.canvas = 0;
+        composite.layer = -1;
+        composite.sourceKind = 1;
+        composite.blend = int(base.blend);
+        composite.opacity = float(base.opacity);
+        composite.hasClip = 2;
+        composite.clipTexture = coverageTextures.at(index);
+        composite.clipOffset = base.offset;
+        composite.clipSize = base.pixels.size();
+        steps.append(composite);
+    }
+
+    // One uniform slot per dispatch, 256-byte aligned; the block itself is 64 bytes.
+    const int uniformSlot = 256;
+    QRhiBuffer *uniforms = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
+                                          uniformSlot * std::max(1, int(steps.size())));
+    if (!uniforms->create())
+        return QImage();
+
+    // The bindings differ per dispatch: which canvas is written, which layer is read.
+    QVector<QRhiShaderResourceBindings *> stageBindings;
+    for (int index = 0; index < steps.size(); ++index) {
+        const Step &step = steps.at(index);
+        QRhiTexture *written = step.canvas == 0 ? main.texture : group.texture;
+        // The "other" canvas is what a stack composite reads. It must never be the one being written:
+        // one image bound both as a storage write and as a storage read is undefined, and Direct 3D
+        // returns garbage for it where Vulkan happened to cope.
+        QRhiTexture *other = step.canvas == 0 ? group.texture : main.texture;
+        QRhiTexture *read = step.layer >= 0 ? layerTextures.at(step.layer) : blank;
+        QRhiTexture *mask = step.layer >= 0 ? maskTextures.at(step.layer) : blank;
+        QRhiTexture *clip = step.clipTexture ? step.clipTexture : blank;
+
         QRhiShaderResourceBindings *resources = rhi->newShaderResourceBindings();
         QVector<QRhiShaderResourceBinding> list;
         list.append(QRhiShaderResourceBinding::uniformBuffer(
-            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 48));
+            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 64));
         list.append(QRhiShaderResourceBinding::sampledTexture(
-            1, QRhiShaderResourceBinding::ComputeStage, texture, sampler));
+            1, QRhiShaderResourceBinding::ComputeStage, read, sampler));
         list.append(QRhiShaderResourceBinding::sampledTexture(
             2, QRhiShaderResourceBinding::ComputeStage, mask, sampler));
         list.append(QRhiShaderResourceBinding::sampledTexture(
             3, QRhiShaderResourceBinding::ComputeStage, clip, sampler));
         list.append(QRhiShaderResourceBinding::imageLoadStore(
-            4, QRhiShaderResourceBinding::ComputeStage, canvas, 0));
+            4, QRhiShaderResourceBinding::ComputeStage, written, 0));
+        list.append(QRhiShaderResourceBinding::imageLoadStore(
+            5, QRhiShaderResourceBinding::ComputeStage, other, 0));
         resources->setBindings(list.begin(), list.end());
         if (!resources->create())
             return QImage();
-        bindings.append(resources);
+        stageBindings.append(resources);
     }
 
-    // The pipeline wants a set of bindings up front; the dispatches use their own.
-    pipeline->setShaderResourceBindings(bindings.value(0));
+    QRhiComputePipeline *pipeline = rhi->newComputePipeline();
+    pipeline->setShaderStage({ QRhiShaderStage::Compute, shader });
+    pipeline->setShaderResourceBindings(stageBindings.value(0));
     if (!pipeline->create())
         return QImage();
 
     QRhiCommandBuffer *commands = nullptr;
     rhi->beginOffscreenFrame(&commands);
 
-    // The canvas starts empty. It is a render target, so it is cleared rather than uploaded into.
-    commands->beginPass(clearTarget, QColor(0, 0, 0, 0), { 1.0f, 0 });
+    // Both canvases start empty. They are render targets, so they are cleared rather than uploaded
+    // into; the group canvas is cleared again at the start of every stack.
+    commands->beginPass(main.target, QColor(0, 0, 0, 0), { 1.0f, 0 });
+    commands->endPass();
+    commands->beginPass(group.target, QColor(0, 0, 0, 0), { 1.0f, 0 });
     commands->endPass();
 
     QRhiResourceUpdateBatch *updates = rhi->nextResourceUpdateBatch();
     for (int index = 0; index < layers.size(); ++index) {
-        const GpuLayer &layer = layers.at(index);
-        updates->uploadTexture(layerTextures.at(index), asRgba(layer.pixels));
+        updates->uploadTexture(layerTextures.at(index), asRgba(layers.at(index).pixels));
         if (maskTextures.at(index) != blank)
-            updates->uploadTexture(maskTextures.at(index), asRgba(layer.mask));
+            updates->uploadTexture(maskTextures.at(index), asRgba(layers.at(index).mask));
         if (clipTextures.at(index) != blank)
-            updates->uploadTexture(clipTextures.at(index), asRgba(layer.clipAlpha));
-
-        // Laid out the way std140 wants it: four 32-bit values, then two vec4s.
+            updates->uploadTexture(clipTextures.at(index), asRgba(layers.at(index).clipAlpha));
+        if (coverageTextures.at(index) != blank)
+            updates->uploadTexture(coverageTextures.at(index), coverageOf(layers.at(index).pixels));
+    }
+    for (int index = 0; index < steps.size(); ++index) {
+        const Step &step = steps.at(index);
+        // Laid out the way std140 wants it: eight 32-bit values, then two vec4s.
         struct Block {
             float opacity;
             qint32 blend;
             qint32 hasMask;
             qint32 hasClip;
+            qint32 sourceKind;
+            qint32 padding[3];
             float tileRect[4];
             float layerRect[4];
         } block{};
-        block.opacity = float(layer.opacity);
-        block.blend = qint32(int(layer.blend));
-        block.hasMask = layer.mask.isNull() ? 0 : 1;
-        block.hasClip = layer.clipAlpha.isNull() ? 0 : 1;
+        block.opacity = step.opacity;
+        block.blend = step.blend;
+        block.hasMask = step.hasMask;
+        block.hasClip = step.hasClip;
+        block.sourceKind = step.sourceKind;
         block.tileRect[0] = float(tile.x());
         block.tileRect[1] = float(tile.y());
         block.tileRect[2] = float(size.width());
         block.tileRect[3] = float(size.height());
-        block.layerRect[0] = float(layer.offset.x());
-        block.layerRect[1] = float(layer.offset.y());
-        block.layerRect[2] = float(layer.pixels.width());
-        block.layerRect[3] = float(layer.pixels.height());
+        // A stack composite reads its coverage picture, which is the base layer's size, so the
+        // rectangle it maps through has to be the base's rather than the whole tile.
+        const QSize layerSize = step.sourceKind == 1 ? step.clipSize
+                              : step.layer >= 0     ? layers.at(step.layer).pixels.size()
+                                                    : size;
+        const QPointF layerOffset = step.sourceKind == 1 ? step.clipOffset
+                                   : step.layer >= 0    ? layers.at(step.layer).offset
+                                                        : QPointF(0, 0);
+        block.layerRect[0] = float(layerOffset.x());
+        block.layerRect[1] = float(layerOffset.y());
+        block.layerRect[2] = float(layerSize.width());
+        block.layerRect[3] = float(layerSize.height());
         updates->updateDynamicBuffer(uniforms, index * uniformSlot, int(sizeof(block)), &block);
     }
     commands->resourceUpdate(updates);
 
     const int groupX = (size.width() + 7) / 8;
     const int groupY = (size.height() + 7) / 8;
-    for (int index = 0; index < layers.size(); ++index) {
+    for (int index = 0; index < steps.size(); ++index) {
+        const Step &step = steps.at(index);
+        if (step.clearance == 1) {
+            commands->beginPass(group.target, QColor(0, 0, 0, 0), { 1.0f, 0 });
+            commands->endPass();
+        }
         commands->beginComputePass();
         commands->setComputePipeline(pipeline);
-        commands->setShaderResources(bindings.at(index));
+        commands->setShaderResources(stageBindings.at(index));
         commands->dispatch(groupX, groupY, 1);
         commands->endComputePass();
     }
 
     QRhiReadbackResult readback;
     QRhiResourceUpdateBatch *readBack = rhi->nextResourceUpdateBatch();
-    readBack->readBackTexture(QRhiReadbackDescription(canvas), &readback);
+    readBack->readBackTexture(QRhiReadbackDescription(main.texture), &readback);
     commands->resourceUpdate(readBack);
     rhi->endOffscreenFrame();
 
     pipeline->destroy();
-    for (int index = 0; index < bindings.size(); ++index) {
-        bindings.at(index)->destroy();
+    for (QRhiShaderResourceBindings *bindings : stageBindings)
+        bindings->destroy();
+    for (int index = 0; index < layers.size(); ++index) {
         layerTextures.at(index)->destroy();
         if (maskTextures.at(index) != blank)
             maskTextures.at(index)->destroy();
         if (clipTextures.at(index) != blank)
             clipTextures.at(index)->destroy();
+        if (coverageTextures.at(index) != blank)
+            coverageTextures.at(index)->destroy();
     }
     blank->destroy();
     sampler->destroy();
     uniforms->destroy();
-    clearTarget->destroy();
-    clearPass->destroy();
-    canvas->destroy();
+    group.destroy();
+    main.destroy();
 
     if (readback.data.isEmpty()) {
         std::fprintf(stderr, "  [gpu] read-back empty (%dx%d)\n", readback.pixelSize.width(),

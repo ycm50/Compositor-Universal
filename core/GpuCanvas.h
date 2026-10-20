@@ -31,8 +31,6 @@ struct GpuLayer {
     QImage pixels;      ///< RGBA8888, straight alpha, as the CPU compositor sees it.
     QPointF offset;     ///< Top left corner on the canvas, in document pixels.
     double opacity = 1.0;
-    /// How the layer mixes with what is under it. Only these are handled on the GPU; anything else
-    /// falls back to Normal.
     /// How the layer mixes with what is under it: every mode of `BlendMode`, the way the CPU does it.
     BlendMode blend = BlendMode::Normal;
     /// Coverage for this layer, the same size as `pixels`. Empty means fully covered.
@@ -40,6 +38,9 @@ struct GpuLayer {
     /// The alpha of the layer a clipped layer hangs from, the same size as `pixels`. Empty means the
     /// layer is not clipped: a clipped layer only shows where that shape shows.
     QImage clipAlpha;
+    /// Index in the list of the layer this one is clipped to, or -1. A base and the layers clipped to
+    /// it are composited as one group and blended once, which is what the CPU compositor does.
+    int clipOf = -1;
 };
 
 /// Composites `layers` bottom up onto a canvas of `size` on the GPU and reads the picture back.

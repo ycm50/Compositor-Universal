@@ -16,6 +16,10 @@ layout(std140, binding = 0) uniform LayerBlock
     int blend;     // comp::BlendMode, 0..23
     int hasMask;   // 1 when a mask texture is bound
     int hasClip;   // 1 when a clipping alpha texture is bound
+    int sourceKind; // 0 the layer texture, 1 the canvas a clipping group was drawn into
+    int pad0;
+    int pad1;
+    int pad2;
     // Rectangles in document pixels: xy is the corner, zw the size.
     vec4 tile;
     vec4 layerRect;
@@ -25,6 +29,7 @@ layout(binding = 1) uniform sampler2D layerTexture;
 layout(binding = 2) uniform sampler2D maskTexture;
 layout(binding = 3) uniform sampler2D clipTexture;
 layout(binding = 4, rgba8) uniform image2D canvasImage;
+layout(binding = 5, rgba8) uniform image2D groupImage;
 
 const float kEpsilon = 1e-9;
 
@@ -169,15 +174,29 @@ void main()
     const vec2 uv = (vec2(document) + 0.5 - layerRect.xy) / layerRect.zw;
 
     vec4 source = vec4(0.0);
-    if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))))
+    if (sourceKind == 1) {
+        // A clipping group already drawn into its own canvas: that canvas is the source, and it is
+        // premultiplied, so its straight color comes back by dividing by its alpha.
+        const vec4 group = imageLoad(groupImage, local);
+        source = vec4(group.a > 0.0 ? group.rgb / group.a : vec3(0.0), group.a);
+    } else if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
         source = texture(layerTexture, uv);
+    }
 
     float sourceAlpha = source.a * opacity;
+    // A picture a layer carries is its own size, so outside it there is nothing: sampling with
+    // clamp-to-edge would otherwise pull the edge row into the rest of the canvas.
+    const bool insideRect =
+        all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
     if (hasMask == 1)
-        sourceAlpha *= texture(maskTexture, uv).r;
-    // A clipped layer only shows where the base layer it hangs from shows.
+        sourceAlpha *= insideRect ? texture(maskTexture, uv).r : 0.0;
+    // A clipped layer only shows where the base layer it hangs from shows. A whole group, once
+    // drawn, takes the base's coverage outright: the CPU gives the stack the base's alpha whatever
+    // the clipped layers added, because they only color what the base already covers.
     if (hasClip == 1)
-        sourceAlpha *= texture(clipTexture, uv).r;
+        sourceAlpha *= insideRect ? texture(clipTexture, uv).r : 0.0;
+    else if (hasClip == 2)
+        sourceAlpha = insideRect ? texture(clipTexture, uv).r : 0.0;
 
     // The canvas holds premultiplied color, so its straight color comes back by dividing by alpha.
     const vec4 base = imageLoad(canvasImage, local);

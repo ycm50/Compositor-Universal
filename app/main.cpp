@@ -1425,13 +1425,108 @@ int main(int argc, char *argv[])
                 }
             }
         }
-        const bool passed = worst <= 1 && tiledWorst <= 1 && effectWorst <= 2;
-        std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d, effects %d%s\n",
+        // A clipping stack: a base and the layers clipped to it are painted as one group and blended
+        // onto the canvas once, with the base's mode, opacity and coverage. The CPU does the same
+        // through `maskSourceID`, so the two can be compared directly.
+        int stackWorst = 0;
+        {
+            const QSize canvasSize(64, 48);
+            const QRect baseRect(4, 4, 52, 40);
+            const QRect firstRect(10, 10, 30, 20);
+            const QRect secondRect(20, 16, 30, 20);
+
+            QImage basePixels(baseRect.size(), QImage::Format_RGBA8888);
+            basePixels.fill(QColor(120, 170, 210, 255));
+            QImage firstPixels(firstRect.size(), QImage::Format_RGBA8888);
+            firstPixels.fill(QColor(230, 90, 40, 255));
+            QImage secondPixels(secondRect.size(), QImage::Format_RGBA8888);
+            secondPixels.fill(QColor(40, 220, 120, 200));
+
+            comp::Project reference;
+            reference.manifest.documentID = QUuid::createUuid();
+            reference.manifest.width = canvasSize.width();
+            reference.manifest.height = canvasSize.height();
+            reference.manifest.layers.clear();
+
+            const QUuid baseId = QUuid::createUuid();
+            comp::LayerRecord base;
+            base.id = baseId;
+            base.name = QStringLiteral("Stack base");
+            base.opacity = 1.0;
+            base.blendMode = comp::BlendMode::Multiply;
+            base.transform.origin = QPointF(baseRect.topLeft());
+            base.transform.size = QSizeF(baseRect.size());
+            base.imageFile = QStringLiteral("stack-base.png");
+            reference.images[baseId] = basePixels;
+            reference.manifest.layers.push_back(base);
+
+            const QImage *clippedPixels[2] = { &firstPixels, &secondPixels };
+            const QRect clippedRects[2] = { firstRect, secondRect };
+            for (int at = 0; at < 2; ++at) {
+                comp::LayerRecord clipped;
+                clipped.id = QUuid::createUuid();
+                clipped.name = QStringLiteral("Stack layer");
+                clipped.opacity = 1.0;
+                clipped.blendMode = comp::BlendMode::Normal;
+                clipped.maskSourceID = baseId;
+                clipped.transform.origin = QPointF(clippedRects[at].topLeft());
+                clipped.transform.size = QSizeF(clippedRects[at].size());
+                clipped.imageFile = QStringLiteral("stack-layer.png");
+                reference.images[clipped.id] = *clippedPixels[at];
+                reference.manifest.layers.push_back(clipped);
+            }
+
+            // The GPU side: the same stack, with the base's coverage handed to the layers riding on
+            // it and the group told which layer is its base.
+            QVector<comp::GpuLayer> stack;
+            comp::GpuLayer baseLayer;
+            baseLayer.pixels = basePixels;
+            baseLayer.offset = QPointF(baseRect.topLeft());
+            baseLayer.opacity = 1.0;
+            baseLayer.blend = comp::BlendMode::Multiply;
+            stack.append(baseLayer);
+            QImage coverage = basePixels.copy();
+            for (int y = 0; y < coverage.height(); ++y) {
+                uchar *line = coverage.scanLine(y);
+                for (int x = 0; x < coverage.width(); ++x) {
+                    const uchar alpha = line[x * 4 + 3];
+                    line[x * 4 + 0] = alpha;
+                    line[x * 4 + 1] = alpha;
+                    line[x * 4 + 2] = alpha;
+                    line[x * 4 + 3] = 255;
+                }
+            }
+            for (int at = 0; at < 2; ++at) {
+                comp::GpuLayer clippedLayer;
+                clippedLayer.pixels = *clippedPixels[at];
+                clippedLayer.offset = QPointF(clippedRects[at].topLeft());
+                clippedLayer.opacity = 1.0;
+                clippedLayer.blend = comp::BlendMode::Normal;
+                clippedLayer.clipOf = 0;
+                clippedLayer.clipAlpha = coverage;
+                stack.append(clippedLayer);
+            }
+
+            const QImage wanted =
+                comp::Compositor(reference).render().convertToFormat(QImage::Format_RGBA8888);
+            const QImage got = comp::compositeLayersOnGpu(canvasSize, stack);
+            if (got.isNull() || got.size() != wanted.size())
+                return 1;
+            for (int y = 0; y < wanted.height(); ++y) {
+                const uchar *a = wanted.constScanLine(y);
+                const uchar *b = got.constScanLine(y);
+                for (int x = 0; x < wanted.width() * 4; ++x)
+                    stackWorst = qMax(stackWorst, qAbs(int(a[x]) - int(b[x])));
+            }
+        }
+        const bool passed = worst <= 1 && tiledWorst <= 1 && effectWorst <= 2 && stackWorst <= 2;
+        std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d, effects %d%s, stack %d\n",
                     passed ? "ok" : "FAILED", qPrintable(info.backend), qPrintable(info.device), worst,
                     tiledWorst, effectWorst,
                     worstEffect.isEmpty()
                         ? ""
-                        : qPrintable(QStringLiteral(" (") + worstEffect + QStringLiteral(")")));
+                        : qPrintable(QStringLiteral(" (") + worstEffect + QStringLiteral(")")),
+                    stackWorst);
         return passed ? 0 : 1;
     }
     if (argc >= 4 && QString::fromLocal8Bit(argv[1]) == QLatin1StringView("--distortcheck")) {
