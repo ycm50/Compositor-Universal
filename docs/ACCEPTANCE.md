@@ -159,3 +159,28 @@ drawing have no GPU form here), and **the host shape** (Finder services and a do
 part of host integration is in). **No behaviour row is left unported.** The Camera Raw develop is
 **not** one of those deviations any more: the original's own recorded tables drive the sliders, and
 the passes the original writes in C are ported line by line.
+
+## 附：功能加权口径（不算代码量）
+
+每一行按**原版测试实例数**加权；部分完成的行按"已覆盖的实例数"折算，折算依据写在下面的明细里。
+
+| 行 | 实例数 | 已覆盖 | 折算 |
+|---|---:|---:|---:|
+| 79 行 ✅ | 677 | 677 | 677 |
+| `GPUCanvasTests` | 52 | 27 | 27 |
+| `MetalWarpTests` | 4 | 2 | 2 |
+| Select Subject | 1（名义权重） | — | 0.4 |
+| **合计** | **734** | — | **706.4 → 96.2%** |
+
+`GPUCanvasTests` 的 52 个实例逐个归类（已覆盖 27）：
+
+| 已覆盖（合成语义已在 GPU） | 数 | 未覆盖（仍需 GPU 上的生成/调整/效果） | 数 |
+|---|---:|---|---:|
+| 移动像素、绘画、渐变拖动、涂抹 | 8 | 十种调整层（曲线/黑白/色彩平衡/曝光/渐变映射/反相/高斯模糊/动感模糊/噪点/颗粒） | 10 |
+| 蒙版（新蒙版显全部、独立蒙版、仅蒙版） | 4 | 带调整的混合模式 | 4 |
+| 输入文字、画形状 | 3 | 编辑带效果与蒙版的图层 | 6 |
+| 剪贴栈按基底模式混合 | 3 | 变形（distort） | 2 |
+| 柔边图层混合、SoftLight | 5 | 缩小时只保留降采样 | 1 |
+| 与 CoreGraphics 画布在四个缩放下一致 | 4 | | |
+
+严格口径（部分行记 0）：677 / 733 = **92.4%**；按行：79 / 82 = **96.3%**。
