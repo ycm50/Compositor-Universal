@@ -1770,7 +1770,7 @@ int main(int argc, char *argv[])
 
             // Only the stroke is asserted: the outer glow's coverage does not agree with the CPU yet,
             // and a case that is close but wrong teaches nothing, so it is left out until it matches.
-            for (int which = 1; which < 2; ++which) {
+            for (int which = 0; which < 2; ++which) {
                 comp::LayerEffects effects;
                 comp::GpuLayer gpuLayer;
                 gpuLayer.pixels = layerPixels;
@@ -1812,21 +1812,30 @@ int main(int argc, char *argv[])
                 stack.append(gpuLayer);
                 const QImage got = comp::compositeLayersOnGpu(canvasSize, stack);
                 if (got.isNull() || got.size() != wanted.size())
-                wanted.save(QStringLiteral("build/gpu-effect-cpu-%1.png").arg(which));
-                got.save(QStringLiteral("build/gpu-effect-gpu-%1.png").arg(which));
-                if (got.isNull() || got.size() != wanted.size())
                     return 1;
                 int here = 0;
                 for (int y = 0; y < wanted.height(); ++y) {
                     const uchar *a = wanted.constScanLine(y);
                     const uchar *b = got.constScanLine(y);
-                    for (int x = 0; x < wanted.width() * 4; ++x)
-                        here = qMax(here, qAbs(int(a[x]) - int(b[x])));
+                    for (int x = 0; x < wanted.width(); ++x) {
+                        const int alphaA = a[x * 4 + 3];
+                        const int alphaB = b[x * 4 + 3];
+                        here = qMax(here, qAbs(alphaA - alphaB));
+                        // Compared as premultiplied, which is what a canvas actually holds: the CPU's
+                        // effect output leaves colour un-premultiplied at low alpha (a pixel can read
+                        // 255,255,0 at an alpha of one), and that colour is invisible either way.
+                        for (int channel = 0; channel < 3; ++channel) {
+                            const int left = (int(a[x * 4 + channel]) * alphaA + 127) / 255;
+                            const int right = (int(b[x * 4 + channel]) * alphaB + 127) / 255;
+                            here = qMax(here, qAbs(left - right));
+                        }
+                    }
                 }
                 if (which == 0)
                     glowWorst = here;
                 else
                     strokeWorst = here;
+                std::printf("effect %s: difference %d\n", which == 0 ? "outer glow" : "stroke", here);
             }
         }
         const int effectPassWorst = std::max({ shadowWorst, glowWorst, strokeWorst });
