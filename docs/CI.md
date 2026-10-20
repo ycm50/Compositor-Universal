@@ -91,6 +91,27 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --timeout 120 --output-on-failu
 
 ---
 
+### 2b. Linux 已经在本机 WSL 里跑通了核心（2026-10 记录）
+
+本机 WSL 原本没有任何发行版，`wsl --install -d Debian` 与 `--web-download` 都在下载阶段被重置。
+最后走的路子是：从 Docker Hub 拉官方 Debian rootfs 层，再 `wsl --import` 导入（不需要管理员），
+然后 `tools/setup-linux.sh` 装依赖。实测环境：**Debian 13.7 / Qt 6.8.2 / GCC 14.2 / CMake 3.31.6**。
+
+跑通的命令与结果：
+
+```
+cmake -S . -B build-linux -DBUILD_TESTING=ON
+cmake --build build-linux --target core_tests -j"$(nproc)"
+QT_QPA_PLATFORM=offscreen ./build-linux/tests/core_tests
+  -> 136 组，PASS: 0 failure(s)
+python3 tools/check_doc_counts.py        -> 136 组 / 29 项
+python3 tools/check_tests_registered.py  -> 136 runners
+python3 tools/check_platform_neutrality.py -> 157 文件
+```
+
+WSL 没有桌面，所以这里只覆盖核心与文档自检；GUI 的部分仍需真实 Linux 桌面会话。
+**GCC 在这里还抓到一个 MSVC/MinGW 没报的错**：新增 `ShapeKind::Line` 后 `shapeKindName()` 的
+switch 没有对应分支（`-Wswitch`），已补上，否则直线形状存盘时名字会是空的。
 ## 3. 重录金标准（像素基线）
 
 ### 3.1 它是什么

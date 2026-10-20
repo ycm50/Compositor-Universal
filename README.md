@@ -28,6 +28,49 @@ cmake --build build
 - `build/app/compositor.exe` —— 应用；可直接 `compositor path/to/Project.comp` 打开工程
 - `build/tests/core_tests.exe` —— 算法回归（`ctest --test-dir build`）
 
+## 依赖
+
+必需：CMake ≥ 3.21、支持 C++20 的编译器、Qt 6.5 以上（`Core` + `Gui`；`Widgets` 只有 `app/` 用）。
+
+可选的两块能力由 CMake 探测，**找到就编译对应实现文件，找不到就编译空实现**——共享源码里没有任何特性宏：
+
+| 能力 | 需要的组件 | 没有时的表现 |
+|---|---|---|
+| 内嵌 ICC 配置 → sRGB（`ColorConvertLcms.cpp`） | lcms2 | `ColorConvertPlain.cpp`：配置不应用，PSD 数字按 sRGB 读，并给一条提示 |
+| GPU 画布（`GpuCanvasRhi.cpp`） | Qt RHI 私有头 + `qsb` + Vulkan | `GpuCanvasNone.cpp`：`--gpucheck` 打印 `skipped` 并通过 |
+
+### Windows（MSYS2 UCRT64）
+
+```sh
+# 在 MSYS2 的 UCRT64 终端里
+bash tools/setup-msys2.sh
+```
+
+装的包：`mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,python,qt6-base,lcms2}`，可选的 GPU 部分是
+`{vulkan-headers,vulkan-loader,shaderc,glslang,qt6-shadertools}`（`qsb.exe` 来自 qt6-shadertools）。
+
+### Linux（Debian/Ubuntu）
+
+```sh
+sudo bash tools/setup-linux.sh
+```
+
+同等内容：`build-essential cmake ninja-build qt6-base-dev qt6-base-dev-tools libgl-dev python3`，
+可选 `liblcms2-dev libvulkan-dev glslang-tools`。
+
+**WSL 上的无桌面运行**（本机实测：Debian 13.7 / Qt 6.8.2 / GCC 14.2）：
+
+```sh
+wsl --install -d Debian                 # 首次；本机是导入 Docker 官方 rootfs 后用 wsl --import 装上的
+sudo bash tools/setup-linux.sh          # 装依赖（脚本会为 WSL 打开 apt 的 IPv4）
+cmake -S . -B build-linux -DBUILD_TESTING=ON
+cmake --build build-linux --target core_tests -j"$(nproc)"
+QT_QPA_PLATFORM=offscreen ./build-linux/tests/core_tests    # 136 组，全绿
+```
+
+WSL 里没有桌面，所以只跑核心测试；GUI 部分需要 X/Wayland 会话。
+
+
 ## 当前状态（里程碑 1）
 
 | 能力 | 状态 |

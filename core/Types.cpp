@@ -95,6 +95,8 @@ QString shapeKindName(ShapeKind kind)
         return QStringLiteral("rounded");
     case ShapeKind::Ellipse:
         return QStringLiteral("ellipse");
+    case ShapeKind::Line:
+        return QStringLiteral("line");
     case ShapeKind::Rectangle:
         break;
     }
@@ -109,6 +111,8 @@ std::optional<ShapeKind> shapeKindFromName(QStringView name)
         return ShapeKind::RoundedRectangle;
     if (name == QLatin1String("ellipse"))
         return ShapeKind::Ellipse;
+    if (name == QLatin1String("line"))
+        return ShapeKind::Line;
     return std::nullopt;
 }
 QString textAlignName(TextAlign align)
