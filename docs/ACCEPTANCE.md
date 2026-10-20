@@ -151,8 +151,8 @@ A separate red was real and is worth remembering: an attempt to keep each layer'
 between renders made `make_sample` crash on start, and it was reverted in full rather than left in
 (see the performance notes above).
 
-The tally: **79 ✅, 2 🔶, 0 ⬜**. Every original behaviour is either asserted here, or one of the
-two rows that remain: **the rest of the GPU work** (a real GPU canvas composites plain layers through
+The tally: **79 ✅, 3 🔶, 0 ⬜**. Every original behaviour is either asserted here, or one of the
+three rows that remain: **the rest of the GPU work** (a real GPU canvas composites plain layers through
 Qt's RHI and agrees with the CPU compositor to within one channel step, but tiling, masks, clipping
 stacks and the other blend modes still run on the CPU, and the Metal warp kernel and the GPU scope
 drawing have no GPU form here), and **the host shape** (Finder services and a dock icon; the portable
