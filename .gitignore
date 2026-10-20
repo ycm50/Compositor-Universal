@@ -1,6 +1,38 @@
+# Build products. The presets and the scripts here all build inside the tree.
 build*/
+build-*/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+*.ninja
+.ninja_deps
+.ninja_log
+
+# Test runs write their scratch here.
 core_tests_output/
+Testing/
+CTestTestfile.cmake
+DartConfiguration.tcl
+
+# The compiled translation is generated from translations/*.ts at build time.
+*.qm
+
+# Local settings: machine-specific CMake values, editor and IDE state.
 CMakeUserPresets.json
 *.user
+*.user.*
+.vs/
+.vscode/
+.idea/
+*.autosave
+*.swp
+
+# Logs from a build or a run.
 *-build.log
-build-*/
+*.log
+
+# Operating system noise.
+Thumbs.db
+Desktop.ini
+.DS_Store

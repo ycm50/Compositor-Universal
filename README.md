@@ -5,6 +5,15 @@ Compositor 的 Qt 6 / C++20 跨平台实现，位于原 Swift 工程内的 `univ
 原版（macOS，SwiftUI + AppKit + Metal）：`../Compositor.xcodeproj`
 本版（Windows / macOS / Linux，Qt 6 + QRhi）：本目录
 
+![界面（中文）](docs/ui-zh.png)
+
+## 界面语言
+
+界面默认中文：所有界面字符串都走 `ui::text`（即 `QCoreApplication::translate`，单一 context），
+`translations/compositor_zh_CN.ts` 在构建时由 `lrelease` 编成 `.qm` 并随程序加载。想用英文加
+`--lang en`。翻译文件里没有的条目会原样显示英文源串，所以半翻译的文件得到的是"半中文界面"，
+不会出现空标签。
+
 ## 设计要点
 
 - **算法层（`core/`）只有一份源码**，三平台同源编译。它允许 Qt Core 与 Qt Gui（`QImage`、`QPainter`、`QTransform`），**禁止** Qt Widgets、QML、`QPixmap`、以及任何 `_WIN32` / `__APPLE__` 平台分支——由 `core_purity` 构建目标强制检查，违反即编译失败。
@@ -71,6 +80,22 @@ QT_QPA_PLATFORM=offscreen ./build-linux/tests/core_tests    # 136 组，全绿
 WSL 里没有桌面，所以只跑核心测试；GUI 部分需要 X/Wayland 会话。
 
 
+## GPU 画布（可选能力）
+
+`core/GpuCanvasRhi.cpp` 用 Qt 的 RHI 在 GPU 上做合成：**每个图层一次 compute dispatch**，画布是一张
+storage image，每个 invocation 只读写自己那一格。已经与 CPU 结果逐像素对照通过（`--gpucheck`，两个后端差值 ≤1）：
+
+| 能力 | 说明 |
+|---|---|
+| 分块 | 整幅 / 16×16 / 13×11 分块与整幅一致 |
+| 混合模式 | 24 种全部 |
+| 蒙版、剪贴栈、文件夹（一层） | 剪贴栈按基底模式**整栈混合一次** |
+| 调整层 | 曲线、曝光、反相、色彩平衡（不保持明度）、渐变映射、高斯模糊、动感模糊、噪点、颗粒、黑白 |
+| 图层效果 | 投影、外发光、外描边、内发光、内阴影、颜色叠加 |
+| 自由变换 | 双线性 / 双三次，用 CPU 求出的同一个单应矩阵 |
+
+仍在 CPU 的部分（调整层的色阶/HSL、纹理层级缓存等）逐条写在 [docs/PORTING.md](docs/PORTING.md) 第 8c 节。
+
 ## 当前状态（里程碑 1）
 
 | 能力 | 状态 |
@@ -95,7 +120,7 @@ WSL 里没有桌面，所以只跑核心测试；GUI 部分需要 X/Wayland 会�
 | 图层蒙版 | 🔶 添加（全白或按选区）/删除/反相/应用/启用；可在蒙版上直接画笔（Layer › Paint on Mask） |
 | 导出 JPEG | ✅ 去透明压白底，质量 90（File › Export JPEG…） |
 | 调整层 | ✅ 12 种全部（Invert / Levels / Curves / Exposure / Gradient Map / Grain / Black & White / Color Balance / Hue-Saturation / Gaussian Blur / Motion Blur / Add Noise） |
-| 图层效果（描边/投影/发光…） | ✅ 6 种全部（CPU 渲染；原版在 Metal 上跑，本版后续接 QRhi） |
+| 图层效果（描边/投影/发光…） | ✅ 6 种全部：投影、外发光、外描边、内发光、内阴影、颜色叠加 |
 | PSD / PSB 导入 | 🔶 8 位 RGB：图层、文件夹、蒙版、混合模式、剪贴、RAW/PackBits 通道；ZIP/16 位/CMYK/Photoshop 调整记录未实现（导入时会明确提示） |
 | 滤镜 | 🔶 19 种里 18 种可运行（含内容识别填充滤镜）；Camera Raw 与 Remove Background 需外部解码/模型 |
 | 选区 | 🔶 矩形/椭圆/自由套索/多边形套索 + 并/减/交/羽化/扩展/收缩（core 全覆盖） |
@@ -125,3 +150,41 @@ WSL 里没有桌面，所以只跑核心测试；GUI 部分需要 X/Wayland 会�
 | 对象选择 | ⬜ 需分割模型，不属可移植范围 |
 
 功能总台账见 [docs/FEATURES.md](docs/FEATURES.md)，移植方法与取舍见 [docs/PORTING.md](docs/PORTING.md)。
+
+## 测试怎么跑
+
+```sh
+ctest --test-dir build --output-on-failure      # 29 项：算法回归 + CLI + 金标准 + GPU 对照
+./build/tests/core_tests                         # 136 组算法回归，全绿时打印 PASS: 0 failure(s)
+./build/compositor --gpucheck                    # GPU 与 CPU 逐像素对照；没有 GPU 路径时打印 skipped
+```
+
+三道自检由 CMake 目标强制执行：`core_purity`（`core/` 只能用 Qt Core/Gui）、`platform_neutrality`
+（全树无平台宏、平台头或 shell 调用）、`doccounts` 与 `testregistry`（文档里的数量与注册表一致）。
+
+## 目录结构
+
+```
+core/         算法层：合成、混合、蒙版、选区、滤镜、几何、调整层、效果、GPU 画布、文件读写
+  kernels/    从原版逐行搬来的 C 内核（魔棒、调整、噪点）
+  shaders/    GPU compute 着色器（canvas.comp）
+app/          Qt Widgets 界面：主窗口、画布、对话框、标题栏、光标策略、翻译入口 Ui.h
+tests/        算法回归（core_tests，136 组）
+tools/        环境安装脚本与三道自检（Python）
+translations/ 中文翻译（.ts，构建时编成 .qm）
+docs/         FEATURES / PORTING / ACCEPTANCE / PERF / BENCH / CI 等台账
+tests/golden/ 金标准像素基线
+```
+
+## 与原版的关系
+
+本版是**独立实现**：`core/` 只有一份源码、三平台同源；原版的 C 内核（魔棒描边、色彩范围、调整、
+噪点、PatchMatch 修复等）逐行搬过来并用回归锁定；界面按 Qt 重写，不再有 AppKit。凡是与原版不同
+之处，都写在 `docs/ACCEPTANCE.md`（逐条测试对照）与 `docs/PORTING.md`（偏差与理由）。
+
+## 已知边界
+
+- 界面汉化覆盖菜单、面板、工具头、对话框、命令面板；**画布内绘制的文字**（提示、选区读数）仍是英文。
+- GPU 路径覆盖合成、调整层与图层效果；色阶、HSL、多层嵌套文件夹、HDR/浮点画布仍在 CPU（见 PORTING 8c）。
+- PSD/PSB 只读 8 位 RGB；ZIP、16 位、CMYK、Photoshop 调整记录未实现，导入时会明确提示。
+- 对象选择（Select Subject）用中心加权近似，不是原版的 Vision 模型。
