@@ -78,6 +78,13 @@ bool makeGpuAdjustment(const Adjustment &adjustment, GpuAdjustment *out)
         out->distance = distance;
         return true;
     }
+    case AdjustmentKind::Grain:
+        out->kind = GpuAdjustment::Kind::Grain;
+        out->amount = adjustment.grain.amount;
+        out->grainSize = adjustment.grain.size > 0 ? adjustment.grain.size : 1;
+        out->grainRoughness = adjustment.grain.roughness;
+        out->seed = adjustment.grain.seed;
+        return true;
     case AdjustmentKind::AddNoise:
         out->kind = GpuAdjustment::Kind::Noise;
         out->amount = std::clamp(adjustment.noiseAmount, 0.1, 400.0);
@@ -107,11 +114,22 @@ bool makeGpuAdjustment(const Adjustment &adjustment, GpuAdjustment *out)
     case AdjustmentKind::GradientMap:
         byLuminance = true;
         break;
-    case AdjustmentKind::BlackWhite:
-        // Black and white mixes six colour ranges, so a pixel's result depends on its hue and not
-        // just on its brightness: a one-dimensional table is not enough, and a table that is nearly
-        // right is worse than none. It stays on the CPU until it gets a three-dimensional one.
-        return false;
+    case AdjustmentKind::BlackWhite: {
+        // Not a table at all: a per-pixel function of the three channels, mixing six colour ranges.
+        // Porting the kernel is exact where a three-dimensional table would only be close.
+        const BlackWhiteSettings &settings = adjustment.blackWhite;
+        out->kind = GpuAdjustment::Kind::BlackWhite;
+        out->bwWeights[0] = settings.reds / 100.0;
+        out->bwWeights[1] = settings.yellows / 100.0;
+        out->bwWeights[2] = settings.greens / 100.0;
+        out->bwWeights[3] = settings.cyans / 100.0;
+        out->bwWeights[4] = settings.blues / 100.0;
+        out->bwWeights[5] = settings.magentas / 100.0;
+        out->bwTint = settings.tint;
+        out->bwTintHue = settings.tintHue;
+        out->bwTintSaturation = settings.tintSaturation;
+        return true;
+    }
     default:
         // Hue/Saturation needs a colour cube, Levels a different parameterisation per channel, and
         // Grain its own size and roughness fields.

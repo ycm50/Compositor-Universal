@@ -41,6 +41,12 @@ layout(std140, binding = 0) uniform LayerBlock
     vec4 warpInfo;
     // A colour laid over the layer: rgb, and how much of it in a (zero means none).
     vec4 overlay;
+    // Grain: amount, size, roughness, units per pixel. The seed comes in `noise.x`.
+    vec4 grain;
+    // Black and white: the six colour-range weights, then the tint over the gray.
+    vec4 bw0;
+    vec4 bw1;
+    vec4 bw2;
 };
 
 layout(binding = 1) uniform sampler2D layerTexture;
@@ -199,6 +205,34 @@ uint noiseHash(uint x)
 }
 
 float noiseUnit(uint key) { return float(noiseHash(key) >> 8) * (1.0 / 16777216.0); }
+
+/// A value in -1..1 for an integer lattice point: two uniform halves summed, which spreads like film
+/// grain rather than like flat noise.
+float latticeNoise(int ix, int iy, uint seed)
+{
+    const uint h = noiseHash(uint(ix) * 0x9E3779B1U ^ noiseHash(uint(iy) * 0x85EBCA77U ^ seed));
+    return float(h & 0xFFFFU) / 65535.0 + float(h >> 16) / 65535.0 - 1.0;
+}
+
+/// Smooth seeded noise whose features follow `scale` document pixels.
+float grainField(float u, float v, float scale, uint seed)
+{
+    const float cellX = floor(u / scale);
+    const float cellY = floor(v / scale);
+    float tx = u / scale - cellX;
+    float ty = v / scale - cellY;
+    tx = tx * tx * (3.0 - 2.0 * tx);
+    ty = ty * ty * (3.0 - 2.0 * ty);
+    const int ix = int(cellX);
+    const int iy = int(cellY);
+    const float n00 = latticeNoise(ix, iy, seed);
+    const float n10 = latticeNoise(ix + 1, iy, seed);
+    const float n01 = latticeNoise(ix, iy + 1, seed);
+    const float n11 = latticeNoise(ix + 1, iy + 1, seed);
+    const float top = n00 + (n10 - n00) * tx;
+    const float bottom = n01 + (n11 - n01) * tx;
+    return (top + (bottom - top) * ty) * 1.6;
+}
 
 /// One blurred or copied canvas: the pass that gives a neighbourhood adjustment something to read.
 vec4 neighbourhoodSample(ivec2 local)
@@ -375,7 +409,7 @@ void main()
             return;
         }
         source = vec4(processed.a > 0.0 ? processed.rgb / processed.a : vec3(0.0), processed.a);
-    } else if (isAdjustment == 1 && blur.x > 4.5) {
+    } else if (isAdjustment == 1 && blur.x > 4.5 && blur.x < 5.5) {
         // Noise: the same hash, the same spread, and the same un-premultiply and back.
         if (base.a > 0.0 && document.x >= 0 && document.y >= 0) {
             const float spread = blur.y / 100.0 * 127.5;
@@ -398,6 +432,70 @@ void main()
                 straight[channel] = clamp(value, 0.0, 255.0) / 255.0;
             }
             source = vec4(straight, base.a);
+        }
+    } else if (isAdjustment == 1 && blur.x > 5.5 && blur.x < 6.5) {
+        // Grain: the same smooth field the kernel builds, sized against the document, weighted
+        // towards the midtones the way film grain is.
+        if (base.a > 0.0) {
+            const float strength = min(grain.x, 100.0) / 100.0 * 0.35 * 255.0;
+            const float rough = clamp(grain.z, 0.0, 100.0) / 100.0;
+            const float u = (float(document.x) + 0.5) * grain.w;
+            const float v = (float(document.y) + 0.5) * grain.w;
+            const float detailSize = max(0.5, grain.y * 0.35);
+            const float smoothField = grainField(u, v, grain.y, uint(noise.x));
+            const float fineField = grainField(u, v, detailSize, noiseHash(uint(noise.x) ^ 0xA511E9B3U));
+            const float grainNoise = smoothField + (fineField - smoothField) * rough;
+            vec3 straight = base.rgb / base.a;
+            const float level =
+                clamp((0.2126 * straight.r + 0.7152 * straight.g + 0.0722 * straight.b), 0.0, 1.0);
+            const float delta = grainNoise * strength * (0.4 + 2.4 * level * (1.0 - level));
+            straight = clamp(straight * 255.0 + delta, 0.0, 255.0) / 255.0;
+            source = vec4(straight, base.a);
+        }
+    } else if (isAdjustment == 1 && blur.x > 6.5) {
+        // Black and white: the three channels are split into a minimum, a middle and a maximum, and
+        // the six colour-range weights decide how much of the middle and the maximum survive. The
+        // kernel does exactly this, so porting it is exact where a table would only be close.
+        if (base.a > 0.0) {
+            vec3 straight = min(base.rgb / base.a, vec3(1.0));
+            const float mx = max(straight.r, max(straight.g, straight.b));
+            const float mn = min(straight.r, min(straight.g, straight.b));
+            const float md = straight.r + straight.g + straight.b - mx - mn;
+            float primary;
+            float secondary;
+            if (mx == straight.r) {
+                primary = bw0.x;                       // red
+                secondary = straight.g >= straight.b ? bw0.y : bw1.y; // yellow or magenta
+            } else if (mx == straight.g) {
+                primary = bw0.z;                       // green
+                secondary = straight.r >= straight.b ? bw0.y : bw0.w; // yellow or cyan
+            } else {
+                primary = bw1.x;                       // blue
+                secondary = straight.g >= straight.r ? bw0.w : bw1.y; // cyan or magenta
+            }
+            float gray = clamp(mn + (md - mn) * secondary + (mx - md) * primary, 0.0, 1.0);
+            vec3 tinted = vec3(gray);
+            if (bw2.x > 0.5 && bw1.z > 0.0) {
+                // The gray becomes the lightness of a colour at the chosen hue.
+                const float c = (1.0 - abs(2.0 * gray - 1.0)) * bw1.z;
+                const float hp = mod(bw1.y, 360.0) / 60.0;
+                const float xx = c * (1.0 - abs(mod(hp, 2.0) - 1.0));
+                vec3 base1 = vec3(0.0);
+                if (hp < 1.0)
+                    base1 = vec3(c, xx, 0.0);
+                else if (hp < 2.0)
+                    base1 = vec3(xx, c, 0.0);
+                else if (hp < 3.0)
+                    base1 = vec3(0.0, c, xx);
+                else if (hp < 4.0)
+                    base1 = vec3(0.0, xx, c);
+                else if (hp < 5.0)
+                    base1 = vec3(xx, 0.0, c);
+                else
+                    base1 = vec3(c, 0.0, xx);
+                tinted = clamp(base1 + (gray - c / 2.0), 0.0, 1.0);
+            }
+            source = vec4(tinted, base.a);
         }
     } else if (isAdjustment == 1) {
         const vec3 straight = base.a > 0.0 ? base.rgb / base.a : vec3(0.0);

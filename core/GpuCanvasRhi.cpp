@@ -215,6 +215,11 @@ struct Step {
     float effectShiftY = 0.0f;
     float effectColor[3] = { 0.0f, 0.0f, 0.0f };
     float effectReach = 0.0f;
+    float grainUnits = 1.0f;   ///< document units one pixel covers, for the grain field
+    double bwWeights[6] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+    bool bwTint = false;
+    double bwHue = 0.0;
+    double bwSaturation = 0.0;
     int clearance = 0;    ///< 1 to clear this canvas before the dispatch (the start of a group).
 };
 
@@ -320,7 +325,9 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             const GpuAdjustment &adjustment = layer.adjustment;
             switch (adjustment.kind) {
             case GpuAdjustment::Kind::Table:
-            case GpuAdjustment::Kind::Noise: {
+            case GpuAdjustment::Kind::Noise:
+            case GpuAdjustment::Kind::Grain:
+            case GpuAdjustment::Kind::BlackWhite: {
                 Step step;
                 step.canvas = 0;
                 step.layer = index;
@@ -331,12 +338,26 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
                 step.hasMask = layer.mask.isNull() ? 0 : 1;
                 if (adjustment.kind == GpuAdjustment::Kind::Table) {
                     step.lutByLuminance = adjustment.byLuminance ? 1 : 0;
-                } else {
+                } else if (adjustment.kind == GpuAdjustment::Kind::Noise) {
                     step.blurKind = 5;
                     step.blurA = float(adjustment.amount);
                     step.noiseSeed = qint32(adjustment.seed);
                     step.noiseGaussian = adjustment.noiseGaussian ? 1 : 0;
                     step.noiseMono = adjustment.monochromeNoise ? 1 : 0;
+                } else if (adjustment.kind == GpuAdjustment::Kind::Grain) {
+                    step.blurKind = 6;
+                    step.blurA = float(adjustment.amount);
+                    step.blurB = float(adjustment.grainSize);
+                    step.blurC = float(adjustment.grainRoughness);
+                    step.grainUnits = float(adjustment.unitsPerPixel);
+                    step.noiseSeed = qint32(adjustment.seed);
+                } else {
+                    step.blurKind = 7;
+                    for (int weight = 0; weight < 6; ++weight)
+                        step.bwWeights[weight] = adjustment.bwWeights[weight];
+                    step.bwTint = adjustment.bwTint;
+                    step.bwHue = adjustment.bwTintHue;
+                    step.bwSaturation = adjustment.bwTintSaturation / 100.0;
                 }
                 steps.append(step);
                 break;
@@ -511,8 +532,8 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         steps.append(composite);
     }
 
-    // One uniform slot per dispatch, 256-byte aligned; the block itself is 240 bytes.
-    const int uniformSlot = 256;
+    // One uniform slot per dispatch, 256-byte aligned; the block itself is 304 bytes; the slot is 512.
+    const int uniformSlot = 512;
     QRhiBuffer *uniforms = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
                                           uniformSlot * std::max(1, int(steps.size())));
     if (!uniforms->create())
@@ -534,7 +555,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         QRhiShaderResourceBindings *resources = rhi->newShaderResourceBindings();
         QVector<QRhiShaderResourceBinding> list;
         list.append(QRhiShaderResourceBinding::uniformBuffer(
-            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 240));
+            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 304));
         list.append(QRhiShaderResourceBinding::sampledTexture(
             1, QRhiShaderResourceBinding::ComputeStage, read, sampler));
         list.append(QRhiShaderResourceBinding::sampledTexture(
@@ -614,6 +635,10 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             float warp2[4];
             float warpInfo[4];
             float overlay[4];
+            float grain[4];
+            float bw0[4];
+            float bw1[4];
+            float bw2[4];
         } block{};
         block.opacity = step.opacity;
         block.blend = step.blend;
@@ -678,6 +703,22 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         block.overlay[1] = 0.0f;
         block.overlay[2] = 0.0f;
         block.overlay[3] = 0.0f;
+        block.grain[0] = step.blurA;
+        block.grain[1] = step.blurB;
+        block.grain[2] = step.blurC;
+        block.grain[3] = step.grainUnits;
+        block.bw0[0] = float(step.bwWeights[0]);
+        block.bw0[1] = float(step.bwWeights[1]);
+        block.bw0[2] = float(step.bwWeights[2]);
+        block.bw0[3] = float(step.bwWeights[3]);
+        block.bw1[0] = float(step.bwWeights[4]);
+        block.bw1[1] = float(step.bwWeights[5]);
+        block.bw1[2] = float(step.bwSaturation);
+        block.bw1[3] = 0.0f;
+        block.bw2[0] = step.bwTint ? 1.0f : 0.0f;
+        block.bw2[1] = 0.0f;
+        block.bw2[2] = 0.0f;
+        block.bw2[3] = 0.0f;
         if (step.layer >= 0 && step.sourceKind == 0) {
             const GpuLayer &drawn = layers.at(step.layer);
             if (drawn.overlay.enabled && drawn.overlay.opacity > 0.0) {

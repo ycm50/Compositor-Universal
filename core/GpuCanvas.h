@@ -38,6 +38,8 @@ struct GpuAdjustment {
         GaussianBlur, ///< separable blur, two passes
         MotionBlur,   ///< one pass along an angle
         Noise,        ///< per-pixel hash noise, no neighbourhood needed
+        Grain,        ///< the smooth seeded field grain uses, with its size and roughness
+        BlackWhite,   ///< the six-colour mixer, which is a per-pixel function after all
     };
     Kind kind = Kind::None;
 
@@ -50,7 +52,15 @@ struct GpuAdjustment {
     double sigma = 0;    ///< gaussian: the sigma the kernel is built from
     double angle = 0;    ///< motion: degrees
     double distance = 0; ///< motion: pixels
-    double amount = 0;   ///< noise: percent
+    double amount = 0;   ///< noise and grain: percent
+    double grainSize = 1;        ///< grain: how many pixels a feature spans
+    double grainRoughness = 50;  ///< grain: how much of the finer field comes through
+    double unitsPerPixel = 1;    ///< grain: document units one pixel covers
+    /// black and white: the six colour-range weights, and the tint that can go over the gray.
+    double bwWeights[6] = { 0.4, 0.6, 0.4, 0.6, 0.2, 0.8 };
+    bool bwTint = false;
+    double bwTintHue = 40;
+    double bwTintSaturation = 20;
     bool noiseGaussian = false;
     bool monochromeNoise = false;
     std::uint32_t seed = 0;

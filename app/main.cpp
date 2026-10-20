@@ -1648,8 +1648,6 @@ int main(int argc, char *argv[])
             }
             {
                 comp::Adjustment adjustment;
-                adjustment.kind = comp::AdjustmentKind::BlackWhite;
-                adjustments.append(adjustment);
             }
 
             {
@@ -1670,6 +1668,20 @@ int main(int argc, char *argv[])
                 adjustment.kind = comp::AdjustmentKind::AddNoise;
                 adjustment.noiseAmount = 20.0;
                 adjustment.noiseSeed = 12345;
+                adjustments.append(adjustment);
+            }
+            {
+                comp::Adjustment adjustment;
+                adjustment.kind = comp::AdjustmentKind::Grain;
+                adjustment.grain.amount = 60.0;
+                adjustment.grain.size = 2.0;
+                adjustment.grain.roughness = 50.0;
+                adjustment.grain.seed = 4242;
+                adjustments.append(adjustment);
+            }
+            {
+                comp::Adjustment adjustment;
+                adjustment.kind = comp::AdjustmentKind::BlackWhite;
                 adjustments.append(adjustment);
             }
             for (const comp::Adjustment &adjustment : adjustments) {
@@ -1698,19 +1710,23 @@ int main(int argc, char *argv[])
                 reference = reference.convertToFormat(QImage::Format_RGBA8888);
                 if (got.isNull() || got.size() != reference.size())
                     return 1;
+                int here = 0;
                 for (int y = 0; y < reference.height(); ++y) {
                     const uchar *a = reference.constScanLine(y);
                     const uchar *b = got.constScanLine(y);
                     for (int x = 0; x < reference.width() * 4; ++x) {
                         const int difference = qAbs(int(a[x]) - int(b[x]));
+                        here = qMax(here, difference);
                         if (difference > adjustmentWorst) {
                             adjustmentWorst = difference;
                             worstAdjustment = comp::adjustmentKindName(adjustment.kind);
                         }
                     }
                 }
+                std::printf("adjustment %s: difference %d\n",
+                            qPrintable(comp::adjustmentKindName(adjustment.kind)), here);
+                }
             }
-        }
         // A drop shadow: the layer's own shape, softened by a gaussian, moved, and painted under the
         // layer. The CPU renders the same thing through `renderEffects`, so the two are compared.
         int shadowWorst = 0;
