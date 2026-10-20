@@ -14,7 +14,7 @@ Compositor 的 Qt 6 / C++20 跨平台实现，位于原 Swift 工程内的 `univ
 界面默认中文：所有界面字符串都走 `ui::text`（即 `QCoreApplication::translate`，单一 context），
 `translations/compositor_zh_CN.ts` 在构建时由 `lrelease` 编成 `.qm` 并随程序加载。想用英文加
 `--lang en`。翻译文件里没有的条目会原样显示英文源串，所以半翻译的文件得到的是"半中文界面"，
-不会出现空标签。
+不会出现空标签。当前 209 条界面字符串里 195 条已翻译（其余是符号、比例、格式模板，按原样保留）。
 
 ## 设计要点
 
