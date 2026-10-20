@@ -171,6 +171,7 @@ Calibration 六原色、参数曲线四段、Color Mixer 八色、Color Grading�
 | 混合模式 | **全部 24 种**都在着色器里：可分离的 20 种逐通道移植，Hue/Saturation/Color/Luminosity 四种不可分离的用 `setLuminance`/`setSaturation`/`clipColor` 照 CPU 实现；`Color Burn` 因除法带来 1 步舍入 |
 | 图层蒙版 | 再采一张蒙版纹理，乘到源 alpha 上 |
 | 剪贴栈 | 基底与剪贴层先画进**独立画布**，再作为一整块合成到主画布上：一次混合、用基底的模式与不透明度、并用基底的覆盖替换整栈 alpha（着色器 `hasClip == 2`）。这正是 CPU `maskSourceID` 的语义 |
+| 文件夹 | 同一个机制：文件夹是个**没有自己像素的容器**，子层先合成到独立画布，再按文件夹自己的模式与不透明度混合一次（保留栈自身 alpha，不替换）。**只支持一层嵌套** |
 
 `--gpucheck` 的 `effects` 一项就是把上面五种情形（三种混合、蒙版、剪贴）逐像素与 CPU 比：本机两个后端都是 **0**。
 ## 9. 验收方式

@@ -41,6 +41,10 @@ struct GpuLayer {
     /// Index in the list of the layer this one is clipped to, or -1. A base and the layers clipped to
     /// it are composited as one group and blended once, which is what the CPU compositor does.
     int clipOf = -1;
+    /// True for a folder: it has no pixels of its own, and the layers whose `clipOf` points at it are
+    /// its children. The children are composited into a canvas first, then that canvas is blended on
+    /// with the folder's own mode and opacity. One level of nesting, which is what this path covers.
+    bool isFolder = false;
 };
 
 /// Composites `layers` bottom up onto a canvas of `size` on the GPU and reads the picture back.

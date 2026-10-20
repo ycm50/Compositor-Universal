@@ -1519,14 +1519,89 @@ int main(int argc, char *argv[])
                     stackWorst = qMax(stackWorst, qAbs(int(a[x]) - int(b[x])));
             }
         }
-        const bool passed = worst <= 1 && tiledWorst <= 1 && effectWorst <= 2 && stackWorst <= 2;
-        std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d, effects %d%s, stack %d\n",
+        // A folder: its children are composited into a canvas of their own, then that canvas is blended
+        // on with the folder's mode and opacity. The CPU keeps a folder in the manifest as a group with
+        // a parent, so the two can be compared directly.
+        int folderWorst = 0;
+        {
+            const QSize canvasSize(64, 48);
+            const QRect firstRect(6, 6, 40, 30);
+            const QRect secondRect(18, 14, 40, 30);
+
+            QImage firstPixels(firstRect.size(), QImage::Format_RGBA8888);
+            firstPixels.fill(QColor(220, 120, 80, 255));
+            QImage secondPixels(secondRect.size(), QImage::Format_RGBA8888);
+            secondPixels.fill(QColor(70, 130, 220, 255));
+
+            comp::Project reference;
+            reference.manifest.documentID = QUuid::createUuid();
+            reference.manifest.width = canvasSize.width();
+            reference.manifest.height = canvasSize.height();
+            reference.manifest.layers.clear();
+
+            const QUuid folderId = QUuid::createUuid();
+            comp::LayerRecord folder;
+            folder.id = folderId;
+            folder.name = QStringLiteral("Folder");
+            folder.opacity = 1.0;
+            folder.blendMode = comp::BlendMode::Screen;
+            folder.isGroup = true;
+            folder.transform.size = QSizeF(canvasSize);
+            reference.manifest.layers.push_back(folder);
+
+            const QImage *childPixels[2] = { &firstPixels, &secondPixels };
+            const QRect childRects[2] = { firstRect, secondRect };
+            for (int at = 0; at < 2; ++at) {
+                comp::LayerRecord child;
+                child.id = QUuid::createUuid();
+                child.name = QStringLiteral("Folder child");
+                child.opacity = 1.0;
+                child.blendMode = comp::BlendMode::Normal;
+                child.parentID = folderId;
+                child.transform.origin = QPointF(childRects[at].topLeft());
+                child.transform.size = QSizeF(childRects[at].size());
+                child.imageFile = QStringLiteral("folder-child.png");
+                reference.images[child.id] = *childPixels[at];
+                reference.manifest.layers.push_back(child);
+            }
+
+            QVector<comp::GpuLayer> stack;
+            comp::GpuLayer folderLayer;
+            folderLayer.isFolder = true;
+            folderLayer.blend = comp::BlendMode::Screen;
+            folderLayer.opacity = 1.0;
+            stack.append(folderLayer);
+            for (int at = 0; at < 2; ++at) {
+                comp::GpuLayer childLayer;
+                childLayer.pixels = *childPixels[at];
+                childLayer.offset = QPointF(childRects[at].topLeft());
+                childLayer.opacity = 1.0;
+                childLayer.blend = comp::BlendMode::Normal;
+                childLayer.clipOf = 0;
+                stack.append(childLayer);
+            }
+
+            const QImage wanted =
+                comp::Compositor(reference).render().convertToFormat(QImage::Format_RGBA8888);
+            const QImage got = comp::compositeLayersOnGpu(canvasSize, stack);
+            if (got.isNull() || got.size() != wanted.size())
+                return 1;
+            for (int y = 0; y < wanted.height(); ++y) {
+                const uchar *a = wanted.constScanLine(y);
+                const uchar *b = got.constScanLine(y);
+                for (int x = 0; x < wanted.width() * 4; ++x)
+                    folderWorst = qMax(folderWorst, qAbs(int(a[x]) - int(b[x])));
+            }
+        }
+        const bool passed =
+            worst <= 1 && tiledWorst <= 1 && effectWorst <= 2 && stackWorst <= 2 && folderWorst <= 2;
+        std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d, effects %d%s, stack %d, folder %d\n",
                     passed ? "ok" : "FAILED", qPrintable(info.backend), qPrintable(info.device), worst,
                     tiledWorst, effectWorst,
                     worstEffect.isEmpty()
                         ? ""
                         : qPrintable(QStringLiteral(" (") + worstEffect + QStringLiteral(")")),
-                    stackWorst);
+                    stackWorst, folderWorst);
         return passed ? 0 : 1;
     }
     if (argc >= 4 && QString::fromLocal8Bit(argv[1]) == QLatin1StringView("--distortcheck")) {

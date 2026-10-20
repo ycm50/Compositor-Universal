@@ -265,7 +265,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
                 break;
             }
         }
-        if (hasClipped) {
+        if (hasClipped && !layer.isFolder && !layer.pixels.isNull()) {
             coverage = rhi->newTexture(QRhiTexture::RGBA8, layer.pixels.size(), 1);
             if (!coverage->create())
                 return QImage();
@@ -300,14 +300,23 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             steps.append(step);
             continue;
         }
-        // The base goes into the group canvas on its own, then each layer clipped to it.
-        Step open;
-        open.canvas = 1;
-        open.layer = index;
-        open.clearance = 1;
-        open.opacity = 1.0f;
-        open.hasMask = base.mask.isNull() ? 0 : 1;
-        steps.append(open);
+        // The base goes into the group canvas on its own, then each layer clipped to it. A folder has
+        // no pixels of its own, so only its children are drawn.
+        if (!base.isFolder) {
+            Step open;
+            open.canvas = 1;
+            open.layer = index;
+            open.clearance = 1;
+            open.opacity = 1.0f;
+            open.hasMask = base.mask.isNull() ? 0 : 1;
+            steps.append(open);
+        } else {
+            Step clear;
+            clear.canvas = 1;
+            clear.clearance = 1;
+            clear.opacity = 0.0f;
+            steps.append(clear);
+        }
         for (int clippedIndex : clipped) {
             const GpuLayer &child = layers.at(clippedIndex);
             Step step;
@@ -327,10 +336,14 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         composite.sourceKind = 1;
         composite.blend = int(base.blend);
         composite.opacity = float(base.opacity);
-        composite.hasClip = 2;
-        composite.clipTexture = coverageTextures.at(index);
-        composite.clipOffset = base.offset;
-        composite.clipSize = base.pixels.size();
+        // A clipping stack takes the base's coverage; a folder has no pixels of its own, so it keeps
+        // the alpha its children built up.
+        if (!base.isFolder) {
+            composite.hasClip = 2;
+            composite.clipTexture = coverageTextures.at(index);
+            composite.clipOffset = base.offset;
+            composite.clipSize = base.pixels.size();
+        }
         steps.append(composite);
     }
 
@@ -446,6 +459,9 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             commands->beginPass(group.target, QColor(0, 0, 0, 0), { 1.0f, 0 });
             commands->endPass();
         }
+        // A folder only needed the clear; it has nothing of its own to draw.
+        if (step.layer < 0 && step.sourceKind == 0)
+            continue;
         commands->beginComputePass();
         commands->setComputePipeline(pipeline);
         commands->setShaderResources(stageBindings.at(index));
