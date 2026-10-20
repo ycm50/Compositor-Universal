@@ -233,6 +233,9 @@ int renderToFile(const QString &projectPath, const QString &pngPath)
 
 int main(int argc, char *argv[])
 {
+    // A crash inside a graphics driver would otherwise take the buffered output with it, and what was
+    // printed before the fault is the only clue there is.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     // --render <project.comp> <out.png> runs without a window, but QGuiApplication is still
     // needed for QImage's plugins; QApplication is what the GUI path needs.
     const bool headless = argc >= 4 && QString::fromLocal8Bit(argv[1]) == QLatin1StringView("--render");
