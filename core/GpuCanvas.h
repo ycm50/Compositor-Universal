@@ -26,19 +26,41 @@ struct GpuInfo {
 /// Probes the machine. Cheap enough to call once at startup, and it caches its answer.
 GpuInfo gpuInfo();
 
-/// The lookup tables a colour adjustment becomes on the GPU: one per channel, and one keyed by
-/// luminance. They are built by running the CPU's own adjustment over a 256-wide ramp, which is what
-/// keeps the two sides' numbers identical rather than merely close.
+/// What a colour adjustment becomes on the GPU: tables for the kinds that are a per-pixel map, or the
+/// parameters of a neighbourhood pass. The tables are built by running the CPU's own adjustment over a
+/// 256-wide ramp, which is what keeps the two sides' numbers identical rather than merely close.
 struct GpuAdjustment {
+    /// How the adjustment is carried out on the GPU.
+    enum class Kind {
+        None,
+        Table,        ///< a per-pixel colour map, through the tables below
+        GaussianBlur, ///< separable blur, two passes
+        MotionBlur,   ///< one pass along an angle
+        Noise,        ///< per-pixel hash noise, no neighbourhood needed
+    };
+    Kind kind = Kind::None;
+
+    /// The tables a `Table` adjustment maps through.
     QImage channelLut;   ///< 256x1 RGBA8; R, G and B each map their own channel.
     QImage luminanceLut; ///< 256x1 RGBA8; the mapping for a gray input.
     bool byLuminance = false;
-    bool active = false;
+
+    /// What the neighbourhood kinds need.
+    double sigma = 0;    ///< gaussian: the sigma the kernel is built from
+    double angle = 0;    ///< motion: degrees
+    double distance = 0; ///< motion: pixels
+    double amount = 0;   ///< noise: percent
+    bool noiseGaussian = false;
+    bool monochromeNoise = false;
+    std::uint32_t seed = 0;
+
+    bool active() const { return kind != Kind::None; }
 };
 
-/// Fills `out` for a colour adjustment a per-pixel mapping can express. Returns false for the ones
-/// that need a neighbourhood (the blurs) or a random source (noise, grain).
-bool makeAdjustmentLuts(const Adjustment &adjustment, GpuAdjustment *out);
+/// Works out how `adjustment` can be carried out on the GPU. False when it cannot be: the kinds that
+/// need a three-dimensional table or a cube, and the gaussian blurs whose radius one dispatch cannot
+/// carry, are left to the CPU rather than approximated here.
+bool makeGpuAdjustment(const Adjustment &adjustment, GpuAdjustment *out);
 
 /// One layer for the GPU compositor: its pixels and where they sit on the canvas. Only what a
 /// canvas blit needs is here; the CPU compositor stays the reference for everything else.

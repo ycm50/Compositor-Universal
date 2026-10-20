@@ -199,6 +199,15 @@ struct Step {
     int isAdjustment = 0;     ///< 1 when this entry maps the canvas through lookup tables.
     int lutByLuminance = 0;   ///< 1 when the table is keyed by luminance rather than per channel.
     int lutLayer = -1;        ///< Index in `layers` whose tables this step uses.
+    int blurKind = 0;         ///< 0 none, 1 copy, 2 gaussian across, 3 gaussian down, 4 motion, 5 noise.
+    float blurA = 0.0f;       ///< sigma, or the noise amount
+    float blurB = 0.0f;       ///< kernel radius, or the motion distance
+    float blurC = 0.0f;
+    float dirX = 0.0f;
+    float dirY = 0.0f;
+    qint32 noiseSeed = 0;
+    qint32 noiseGaussian = 0;
+    qint32 noiseMono = 0;
     int clearance = 0;    ///< 1 to clear this canvas before the dispatch (the start of a group).
 };
 
@@ -250,7 +259,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         // The two tables an adjustment maps through, 256 wide and one tall.
         QRhiTexture *channelTable = blank;
         QRhiTexture *luminanceTable = blank;
-        if (layer.adjustment.active) {
+        if (layer.adjustment.active()) {
             channelTable = rhi->newTexture(QRhiTexture::RGBA8, QSize(256, 1), 1);
             luminanceTable = rhi->newTexture(QRhiTexture::RGBA8, QSize(256, 1), 1);
             if (!channelTable->create() || !luminanceTable->create())
@@ -299,18 +308,86 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
     for (int index = 0; index < layers.size(); ++index) {
         if (handled.at(index) || layers.at(index).clipOf >= 0)
             continue;
-        if (layers.at(index).adjustment.active) {
+        if (layers.at(index).adjustment.active()) {
             const GpuLayer &layer = layers.at(index);
-            Step step;
-            step.canvas = 0;
-            step.layer = index;
-            step.isAdjustment = 1;
-            step.lutByLuminance = layer.adjustment.byLuminance ? 1 : 0;
-            step.lutLayer = index;
-            step.blend = int(layer.blend);
-            step.opacity = float(layer.opacity);
-            step.hasMask = layer.mask.isNull() ? 0 : 1;
-            steps.append(step);
+            const GpuAdjustment &adjustment = layer.adjustment;
+            switch (adjustment.kind) {
+            case GpuAdjustment::Kind::Table:
+            case GpuAdjustment::Kind::Noise: {
+                Step step;
+                step.canvas = 0;
+                step.layer = index;
+                step.isAdjustment = 1;
+                step.lutLayer = index;
+                step.blend = int(layer.blend);
+                step.opacity = float(layer.opacity);
+                step.hasMask = layer.mask.isNull() ? 0 : 1;
+                if (adjustment.kind == GpuAdjustment::Kind::Table) {
+                    step.lutByLuminance = adjustment.byLuminance ? 1 : 0;
+                } else {
+                    step.blurKind = 5;
+                    step.blurA = float(adjustment.amount);
+                    step.noiseSeed = qint32(adjustment.seed);
+                    step.noiseGaussian = adjustment.noiseGaussian ? 1 : 0;
+                    step.noiseMono = adjustment.monochromeNoise ? 1 : 0;
+                }
+                steps.append(step);
+                break;
+            }
+            case GpuAdjustment::Kind::GaussianBlur: {
+                // Two separable passes, each reading a copy: the pass that writes a canvas cannot
+                // read it at the same time.
+                const int radius = std::max(1, int(std::ceil(adjustment.sigma * 3.0)));
+                Step copyIn;
+                copyIn.canvas = 1;
+                copyIn.sourceKind = 2;
+                copyIn.blurKind = 1;
+                steps.append(copyIn);
+                Step across;
+                across.canvas = 0;
+                across.sourceKind = 2;
+                across.blurKind = 2;
+                across.blurA = float(adjustment.sigma);
+                across.blurB = float(radius);
+                across.opacity = float(layer.opacity);
+                across.blend = int(layer.blend);
+                steps.append(across);
+                Step copyBack;
+                copyBack.canvas = 1;
+                copyBack.sourceKind = 2;
+                copyBack.blurKind = 1;
+                steps.append(copyBack);
+                Step down;
+                down.canvas = 0;
+                down.sourceKind = 2;
+                down.blurKind = 3;
+                down.blurA = float(adjustment.sigma);
+                down.blurB = float(radius);
+                steps.append(down);
+                break;
+            }
+            case GpuAdjustment::Kind::MotionBlur: {
+                const double radians = adjustment.angle * 3.14159265358979323846 / 180.0;
+                Step copyIn;
+                copyIn.canvas = 1;
+                copyIn.sourceKind = 2;
+                copyIn.blurKind = 1;
+                steps.append(copyIn);
+                Step streak;
+                streak.canvas = 0;
+                streak.sourceKind = 2;
+                streak.blurKind = 4;
+                // The streak distance goes in the slot the shader reads it from (blur.w), not the
+                // radius slot a gaussian uses.
+                streak.blurC = float(adjustment.distance);
+                streak.dirX = float(std::cos(radians));
+                streak.dirY = float(std::sin(radians));
+                steps.append(streak);
+                break;
+            }
+            case GpuAdjustment::Kind::None:
+                break;
+            }
             continue;
         }
         QVector<int> clipped;
@@ -380,7 +457,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         steps.append(composite);
     }
 
-    // One uniform slot per dispatch, 256-byte aligned; the block itself is 64 bytes.
+    // One uniform slot per dispatch, 256-byte aligned; the block itself is 112 bytes.
     const int uniformSlot = 256;
     QRhiBuffer *uniforms = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
                                           uniformSlot * std::max(1, int(steps.size())));
@@ -403,7 +480,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         QRhiShaderResourceBindings *resources = rhi->newShaderResourceBindings();
         QVector<QRhiShaderResourceBinding> list;
         list.append(QRhiShaderResourceBinding::uniformBuffer(
-            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 64));
+            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 112));
         list.append(QRhiShaderResourceBinding::sampledTexture(
             1, QRhiShaderResourceBinding::ComputeStage, read, sampler));
         list.append(QRhiShaderResourceBinding::sampledTexture(
@@ -472,6 +549,9 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             qint32 padding1;
             float tileRect[4];
             float layerRect[4];
+            float blur[4];
+            float blurDir[4];
+            qint32 noise[4];
         } block{};
         block.opacity = step.opacity;
         block.blend = step.blend;
@@ -481,6 +561,18 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         block.isAdjustment = step.isAdjustment;
         block.lutByLuminance = step.lutByLuminance;
         block.padding1 = 0;
+        block.blur[0] = float(step.blurKind);
+        block.blur[1] = step.blurA;
+        block.blur[2] = step.blurB;
+        block.blur[3] = step.blurC;
+        block.blurDir[0] = step.dirX;
+        block.blurDir[1] = step.dirY;
+        block.blurDir[2] = 0.0f;
+        block.blurDir[3] = 0.0f;
+        block.noise[0] = step.noiseSeed;
+        block.noise[1] = step.noiseGaussian;
+        block.noise[2] = step.noiseMono;
+        block.noise[3] = 0;
         block.tileRect[0] = float(tile.x());
         block.tileRect[1] = float(tile.y());
         block.tileRect[2] = float(size.width());

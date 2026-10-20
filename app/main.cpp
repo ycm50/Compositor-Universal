@@ -1650,12 +1650,32 @@ int main(int argc, char *argv[])
                 adjustments.append(adjustment);
             }
 
+            {
+                comp::Adjustment adjustment;
+                adjustment.kind = comp::AdjustmentKind::GaussianBlur;
+                adjustment.blurRadius = 3.0;
+                adjustments.append(adjustment);
+            }
+            {
+                comp::Adjustment adjustment;
+                adjustment.kind = comp::AdjustmentKind::MotionBlur;
+                adjustment.motionAngle = 30.0;
+                adjustment.motionDistance = 8.0;
+                adjustments.append(adjustment);
+            }
+            {
+                comp::Adjustment adjustment;
+                adjustment.kind = comp::AdjustmentKind::AddNoise;
+                adjustment.noiseAmount = 20.0;
+                adjustment.noiseSeed = 12345;
+                adjustments.append(adjustment);
+            }
             for (const comp::Adjustment &adjustment : adjustments) {
                 comp::GpuAdjustment luts;
-                const bool tabulated = comp::makeAdjustmentLuts(adjustment, &luts);
+                const bool tabulated = comp::makeGpuAdjustment(adjustment, &luts);
                 std::printf("adjustment %s: %s\n",
                             qPrintable(comp::adjustmentKindName(adjustment.kind)),
-                            tabulated ? "a table" : "no table (needs a neighbourhood or a seed)");
+                            tabulated ? "carried on the GPU" : "stays on the CPU");
                 if (!tabulated)
                     continue;
 
@@ -1690,7 +1710,7 @@ int main(int argc, char *argv[])
             }
         }
         const bool passed =
-            worst <= 1 && tiledWorst <= 1 && effectWorst <= 2 && stackWorst <= 2 && folderWorst <= 2 && adjustmentWorst <= 1;
+            worst <= 1 && tiledWorst <= 1 && effectWorst <= 2 && stackWorst <= 2 && folderWorst <= 2 && adjustmentWorst <= 2;
         std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d, effects %d%s, stack %d, folder %d, adjust %d%s\n",
                     passed ? "ok" : "FAILED", qPrintable(info.backend), qPrintable(info.device), worst,
                     tiledWorst, effectWorst,

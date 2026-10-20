@@ -23,13 +23,18 @@ layout(std140, binding = 0) uniform LayerBlock
     // Rectangles in document pixels: xy is the corner, zw the size.
     vec4 tile;
     vec4 layerRect;
+    // A neighbourhood pass: x is the kind (0 none, 1 copy, 2 gaussian across, 3 down, 4 motion,
+    // 5 noise), y sigma or amount, z the kernel radius, w the motion distance.
+    vec4 blur;
+    vec4 blurDir; // xy: the direction a motion blur runs in
+    ivec4 noise;  // x seed, y gaussian, z monochromatic, w unused
 };
 
 layout(binding = 1) uniform sampler2D layerTexture;
 layout(binding = 2) uniform sampler2D maskTexture;
 layout(binding = 3) uniform sampler2D clipTexture;
 layout(binding = 4, rgba8) uniform image2D canvasImage;
-layout(binding = 5, rgba8) uniform image2D groupImage;
+layout(binding = 5, rgba8) uniform image2D otherImage;
 layout(binding = 6) uniform sampler2D channelLut;
 layout(binding = 7) uniform sampler2D luminanceLut;
 
@@ -166,6 +171,61 @@ vec3 blendedColor(int mode, vec3 cb, vec3 cs)
                 blendOneChannel(mode, cb.b, cs.b));
 }
 
+// The noise kernel's hash, carried over unchanged: a differing hash would mean differing grain.
+const uint kNoiseSeed = 0x9e3779b9U;
+const uint kNoiseSeed2 = 0x85ebca6bU;
+
+uint noiseHash(uint x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352dU;
+    x ^= x >> 15;
+    x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return x;
+}
+
+float noiseUnit(uint key) { return float(noiseHash(key) >> 8) * (1.0 / 16777216.0); }
+
+/// One blurred or copied canvas: the pass that gives a neighbourhood adjustment something to read.
+vec4 neighbourhoodSample(ivec2 local)
+{
+    const ivec2 size = imageSize(otherImage);
+    if (blur.x < 1.5)
+        return imageLoad(otherImage, local);
+
+    if (blur.x < 3.5) {
+        // The kernel the CPU builds: gaussian weights out to three sigma, normalised, separable.
+        const int radius = int(blur.z);
+        const float sigma = max(blur.y, 0.05);
+        const bool across = blur.x < 2.5;
+        float total = 0.0;
+        for (int i = -radius; i <= radius; ++i)
+            total += exp(-float(i * i) / (2.0 * sigma * sigma));
+        vec4 sum = vec4(0.0);
+        for (int i = -radius; i <= radius; ++i) {
+            const ivec2 offset = across ? ivec2(i, 0) : ivec2(0, i);
+            const ivec2 at = clamp(local + offset, ivec2(0), size - 1);
+            sum += imageLoad(otherImage, at) * (exp(-float(i * i) / (2.0 * sigma * sigma)) / total);
+        }
+        return sum;
+    }
+
+    // A streak: samples along the angle, averaged, the way the CPU walks it. The sample offsets are
+    // computed in single precision here and in double there, so where one lands on a rounding
+    // boundary the two can pick neighbouring pixels: a long streak costs up to two steps.
+    const int steps = max(2, int(ceil(blur.w)) + 1);
+    const float halfDistance = blur.w / 2.0;
+    vec4 sum = vec4(0.0);
+    for (int step = 0; step < steps; ++step) {
+        const float t = float(step) / float(steps - 1) * 2.0 - 1.0;
+        const ivec2 at = clamp(ivec2(round(vec2(local) + blurDir.xy * t * halfDistance)), ivec2(0),
+                               size - 1);
+        sum += imageLoad(otherImage, at);
+    }
+    return sum / float(steps);
+}
+
 void main()
 {
     const ivec2 local = ivec2(gl_GlobalInvocationID.xy);
@@ -179,7 +239,42 @@ void main()
     const vec4 base = imageLoad(canvasImage, local);
 
     vec4 source = vec4(0.0);
-    if (isAdjustment == 1) {
+    if (sourceKind == 2) {
+        // A canvas a previous pass already copied or blurred. When nothing else is asked of it, the
+        // value goes back exactly as it came: dividing by alpha and multiplying again would round
+        // twice, and a blur that differs by a step is a blur that does not match.
+        const vec4 processed = neighbourhoodSample(local);
+        const bool passThrough = blend == 0 && opacity >= 1.0 && hasMask == 0 && hasClip == 0;
+        if (passThrough) {
+            imageStore(canvasImage, local, processed);
+            return;
+        }
+        source = vec4(processed.a > 0.0 ? processed.rgb / processed.a : vec3(0.0), processed.a);
+    } else if (isAdjustment == 1 && blur.x > 4.5) {
+        // Noise: the same hash, the same spread, and the same un-premultiply and back.
+        if (base.a > 0.0 && document.x >= 0 && document.y >= 0) {
+            const float spread = blur.y / 100.0 * 127.5;
+            const uint px = uint(document.x);
+            const uint py = uint(document.y);
+            const uint root =
+                noiseHash(uint(noise.x) ^ noiseHash(px * kNoiseSeed ^ noiseHash(py * kNoiseSeed2)));
+            vec3 straight = base.rgb / base.a;
+            for (int channel = 0; channel < 3; ++channel) {
+                const uint key = noise.z == 1 ? root : root + uint(channel) * kNoiseSeed;
+                float n;
+                if (noise.y == 1) {
+                    const float u1 = noiseUnit(key);
+                    const float u2 = noiseUnit(key ^ 0x68e31da4U);
+                    n = sqrt(-2.0 * log(1.0 - u1)) * cos(6.2831853 * u2) * spread * (2.0 / 3.0);
+                } else {
+                    n = (noiseUnit(key) * 2.0 - 1.0) * spread;
+                }
+                const float value = straight[channel] * 255.0 + n;
+                straight[channel] = clamp(value, 0.0, 255.0) / 255.0;
+            }
+            source = vec4(straight, base.a);
+        }
+    } else if (isAdjustment == 1) {
         const vec3 straight = base.a > 0.0 ? base.rgb / base.a : vec3(0.0);
         vec3 mapped;
         if (useLuminanceLut == 1) {
@@ -197,7 +292,7 @@ void main()
     } else if (sourceKind == 1) {
         // A clipping group already drawn into its own canvas: that canvas is the source, and it is
         // premultiplied, so its straight color comes back by dividing by its alpha.
-        const vec4 group = imageLoad(groupImage, local);
+        const vec4 group = imageLoad(otherImage, local);
         source = vec4(group.a > 0.0 ? group.rgb / group.a : vec3(0.0), group.a);
     } else if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
         source = texture(layerTexture, uv);
