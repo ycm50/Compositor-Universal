@@ -1,5 +1,7 @@
 #include "CanvasView.h"
 
+#include "CursorPolicy.h"
+
 #include "Handles.h"
 #include "Shapes.h"
 
@@ -592,26 +594,9 @@ QPointF CanvasView::toDocument(const QPointF &widgetPoint) const
 void CanvasView::setTool(Tool tool)
 {
     m_tool = tool;
-    switch (tool) {
-    case Tool::Pan: setCursor(Qt::ArrowCursor); break;
-    case Tool::Marquee: setCursor(Qt::CrossCursor); break;
-    case Tool::Ellipse: setCursor(Qt::CrossCursor); break;
-    case Tool::Lasso: setCursor(Qt::CrossCursor); break;
-    case Tool::Polygon: setCursor(Qt::CrossCursor); break;
-    case Tool::Move: setCursor(Qt::SizeAllCursor); break;
-    case Tool::Wand: setCursor(Qt::CrossCursor); break;
-    case Tool::Brush: setCursor(Qt::CrossCursor); break;
-    case Tool::Heal: setCursor(Qt::CrossCursor); break;
-    case Tool::Gradient: setCursor(Qt::CrossCursor); break;
-    case Tool::Shape: setCursor(Qt::CrossCursor); break;
-    case Tool::Type: setCursor(Qt::IBeamCursor); break;
-    case Tool::Clone: setCursor(Qt::CrossCursor); break;
-    case Tool::Crop: setCursor(Qt::CrossCursor); break;
-    case Tool::Smudge: setCursor(Qt::CrossCursor); break;
-    case Tool::Blur: setCursor(Qt::CrossCursor); break;
-    case Tool::Eyedropper: setCursor(Qt::PointingHandCursor); break;
-    case Tool::Zoom: setCursor(Qt::CrossCursor); break;
-    }
+    // The tool table lives in one place, so the cursor a drag leaves behind cannot drift away from
+    // the cursor the tool asked for.
+    setCursor(comp::cursor::forTool(tool));
 }
 
 void CanvasView::setShapeStyle(ShapeStyle style)
@@ -1223,7 +1208,7 @@ void CanvasView::mouseReleaseEvent(QMouseEvent *event)
 {
     if (m_distortActive && m_distortHandle >= 0) {
         m_distortHandle = -1;
-        setCursor(m_tool == Tool::Pan ? Qt::ArrowCursor : Qt::CrossCursor);
+        setCursor(comp::cursor::afterInteraction(m_tool, m_spaceHeld));
         update();
         event->accept();
         return;
@@ -1259,7 +1244,7 @@ void CanvasView::mouseReleaseEvent(QMouseEvent *event)
     }
     if (m_panning) {
         m_panning = false;
-        setCursor(m_spaceHeld ? Qt::OpenHandCursor : (m_tool == Tool::Pan ? Qt::ArrowCursor : Qt::CrossCursor));
+        setCursor(comp::cursor::afterInteraction(m_tool, m_spaceHeld));
         event->accept();
         return;
     }

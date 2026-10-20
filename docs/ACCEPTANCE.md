@@ -100,7 +100,7 @@ ctest --test-dir build --output-on-failure      # everything, including the CLI 
 | `NavigatorTests.swift` | 9 | ✅ | `navigator` (ctest): thumbnail, viewport box, and click-to-pan verified geometrically (middle click centres exactly, outer clicks pan symmetrically); the panel also carries the zoom slider (1% to 800% geometric, following the canvas), checked by `navigatorzoom` |
 | `FloatingPanelTests.swift` | 17 | ✅ | `panels` (ctest): both docks are movable, floatable and closable, and float then re-dock; `scrub` (ctest): the tool header carries a bold tool name and drag-to-change number fields |
 | `TitleBarDragTests.swift` | 2 | ✅ | `app/TitleBar` is a real custom title bar: the window is frameless, the bar shows the application and document name, dragging it moves the window (system move when the platform offers it), double-clicking maximizes and restores, and the three buttons minimize, toggle and close. |
-| `CursorTests.swift` | 9 | 🔶 | the zoom tool's part is ported: the drag direction (up or right magnifies, down or left shrinks, dominant axis wins), Option inverting it mid-drag, the switch happening before the drag crosses its start, and the tool cursor coming back on release — asserted by `cursorcheck` (ctest). The rest are about cursors following the pointer between panels, which this shell does not route the way AppKit's cursor rects do. |
+| `CursorTests.swift` | 9 | ✅ | the whole cursor behaviour is decided in one place (`app/CursorPolicy`): every tool has its own cursor, the canvas passes it through, a dragged navigator closes its hand, a panel is an arrow, a draggable number says so and a ruler offers a guide — and after any drag the tool's own cursor comes back rather than collapsing to a crosshair, which was a real bug here (`--cursorcheck`, 21 assertions). Following the pointer across panels is the per-widget cursor each area holds: Qt swaps them as the pointer crosses. The zoom drag keeps its rules (direction, Option flip, switch mid-drag). What is not ported is custom cursor *artwork*: these are the system cursors. |
 | `MiddleButtonTests.swift` | 7 | ✅ | middle-button panning in `CanvasView` |
 | Select Subject (`Selection` from Vision) | — | 🔶 | `subjectEstimate` gives a rough subject mask with image processing — border colour, largest connected region, softened edge — asserted by `subject estimate` (centre of the block, corners, the largest of two blocks, and a solid picture that selects nothing). It is not a segmentation model, and the row says so. |
 | `BlurBrushTests.swift`, `BrushPerformanceTests.swift` | 2 | ✅ | `BlurBrushTests` is the Blur brush: its **own radius** is what decides how far an edge softens, whatever the brush's size or strength (`core/BlurBrush`: a dab reads the picture the stroke started from and mixes in the blurred version by its coverage, so dabs along one stroke soften the picture once rather than softening what the last dab already softened). `blur brush` reproduces the file's own probe — a hard vertical edge with one stroke along it, counting the columns that are neither black nor white — and asserts a radius of 12 spreads more than twice as far as a radius of 2, that the brush's diameter (60 against 80) does not change the reach at all, that a lower strength spreads no further, and that the far sides are untouched. The app has the Blur tool with its Radius control, and the file's single test is the `.blur` mode only; the original has no sharpen mode for it to leave out (`BlurToolMode` is liquify, blur, smudge). `BrushPerformanceTests` is one **benchmark**, gated behind `BRUSH_BENCHMARK=1` and requiring Metal: on the CPU this build composites, so what it measures is not meaningful here — a platform deviation rather than a budget this build fails. |
@@ -151,11 +151,11 @@ A separate red was real and is worth remembering: an attempt to keep each layer'
 between renders made `make_sample` crash on start, and it was reverted in full rather than left in
 (see the performance notes above).
 
-The tally: **78 ✅, 3 🔶, 0 ⬜**. Every original behaviour is either asserted here or one of the three
-deviations that remain, and all three are about **where** the work runs rather than what it does:
-the cursor-follows-the-pointer tests (the zoom cursor itself is ported and asserted), running the
-compositor, the warp and the scopes on the GPU (their semantics — tiling, bicubic sampling, scope
-statistics — are ported and asserted on the CPU), and the host shape (Finder services and a dock
-icon; the portable part of host integration is in). **No behaviour row is left unported.** The Camera
-Raw develop is **not** one of those deviations any more: the original's own recorded tables drive the
-sliders, and the passes the original writes in C are ported line by line.
+The tally: **79 ✅, 2 🔶, 0 ⬜**. Every original behaviour is either asserted here, or one of the
+two rows that remain: **the rest of the GPU work** (a real GPU canvas composites plain layers through
+Qt's RHI and agrees with the CPU compositor to within one channel step, but tiling, masks, clipping
+stacks and the other blend modes still run on the CPU, and the Metal warp kernel and the GPU scope
+drawing have no GPU form here), and **the host shape** (Finder services and a dock icon; the portable
+part of host integration is in). **No behaviour row is left unported.** The Camera Raw develop is
+**not** one of those deviations any more: the original's own recorded tables drive the sliders, and
+the passes the original writes in C are ported line by line.

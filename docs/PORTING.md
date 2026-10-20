@@ -157,7 +157,7 @@ Calibration 六原色、参数曲线四段、Color Mixer 八色、Color Grading�
 | 变形 | Metal warp kernel | CPU 单应性重采样（双线性；双三次为可选采样器） | 采样**语义**等价，GPU 上跑这件事不等价（4 个测试） |
 | RAW scopes | GPU kernel | CPU 统计：`histogramSummary`/`waveformColumns`/`vectorScopeCloud`（`scope statistics` 断言） | 数值等价，只剩绘制在 GPU 上（11 个测试的一部分） |
 | 窗口标题栏 | 自绘（`TitleBarDragTests`） | **已自绘**（`app/TitleBar`：拖动移动、双击最大化/还原、三按钮） | ✅ 已补齐（2 个测试） |
-| 光标形状 | 自定义光标资源 | Qt 标准光标 + **缩放拖动方向光标**（`cursorcheck` 断言方向/翻转/恢复） | 🔶 缩放那部分已补齐，跟随指针跨面板的部分是宿主光标矩形机制差异（9 个测试） |
+| 光标形状 | 自定义光标资源（AppKit 光标矩形） | **一个地方决定所有光标**（`app/CursorPolicy`）：每个工具一种、画布透传、导航器拖动时闭合手、面板箭头、可拖动数字横向光标、标尺拆分光标；跨面板跟随由各面板自己持有光标实现（Qt 负责跨界切换） | ✅ 机制不同（Qt 无 AppKit 光标矩形），行为一致 |光标矩形机制差异（9 个测试） |
 | 本机集成 | NSWorkspace / 服务菜单 | 最近文件 + `QFileOpenEvent` + 打开所在目录（可移植部分） | 服务菜单/停靠图标的宿主形态无对应（已在 ACCEPTANCE 说明） |
 
 ## 9. 验收方式

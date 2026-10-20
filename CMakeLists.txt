@@ -23,8 +23,11 @@ endif()
 add_subdirectory(core)
 add_subdirectory(app)
 
-# The frameless window's own title bar, which is part of the app target.
-target_sources(compositor PRIVATE app/TitleBar.cpp app/TitleBar.h)
+# The frameless window's own title bar, and the single place that decides which cursor each part of
+# the window shows, both part of the app target.
+target_sources(compositor PRIVATE
+    app/TitleBar.cpp app/TitleBar.h
+    app/CursorPolicy.cpp app/CursorPolicy.h)
 
 add_subdirectory(tools)
 

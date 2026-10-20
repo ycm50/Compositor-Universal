@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "CanvasView.h"
+#include "CursorPolicy.h"
 #include "TitleBar.h"
 #include "CommandPalette.h"
 #include "DeepLayer.h"
@@ -355,7 +356,9 @@ void MainWindow::buildLayout()
     m_navigator = new QLabel(navigatorBody);
     m_navigator->setAlignment(Qt::AlignCenter);
     m_navigator->setMinimumSize(180, 120);
-    m_navigator->setCursor(Qt::PointingHandCursor);
+    // The navigator is a frame to drag, so it shows the cursor that says so; the pointer keeps the
+    // same shape while it moves between the panels because each one holds its own.
+    m_navigator->setCursor(comp::cursor::forArea(comp::cursor::Area::Navigator, Qt::CrossCursor, false));
     m_navigator->installEventFilter(this);
     m_navigatorInfo = new QLabel(QStringLiteral("No document"), navigatorBody);
     m_navigatorInfo->setAlignment(Qt::AlignCenter);
@@ -2098,9 +2101,14 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         if (event->type() == QEvent::MouseButtonPress) {
             const auto *mouse = static_cast<QMouseEvent *>(event);
             if (mouse->button() == Qt::LeftButton) {
+                m_navigator->setCursor(
+                    comp::cursor::forArea(comp::cursor::Area::Navigator, Qt::CrossCursor, true));
                 panFromNavigator(mouse->position().toPoint());
                 return true;
             }
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            m_navigator->setCursor(
+                comp::cursor::forArea(comp::cursor::Area::Navigator, Qt::CrossCursor, false));
         } else if (event->type() == QEvent::MouseMove) {
             const auto *mouse = static_cast<QMouseEvent *>(event);
             if (mouse->buttons() & Qt::LeftButton) {

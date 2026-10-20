@@ -10,6 +10,7 @@
 #include "RawDevelopDialog.h"
 
 #include "CanvasView.h"
+#include "CursorPolicy.h"
 #include "GpuCanvas.h"
 #include "Psd.h"
 #include "Sliders.h"
@@ -1192,6 +1193,52 @@ int main(int argc, char *argv[])
               "the two directions show different cursors");
         check(CanvasView::zoomDragCursor(ZoomDrag::None) == Qt::CrossCursor,
               "no direction shows the tool cursor");
+        // The cursor a panel shows is decided from the area and the state, not by whichever widget
+        // last touched it, so the rules can be checked without a window.
+        using Area = comp::cursor::Area;
+        using comp::cursor::forArea;
+        using comp::cursor::afterInteraction;
+        using comp::cursor::forTool;
+        check(forArea(Area::Canvas, Qt::IBeamCursor, false) == Qt::IBeamCursor,
+              "the canvas passes the tool cursor through");
+        check(forArea(Area::Navigator, Qt::CrossCursor, false) == Qt::CrossCursor,
+              "the navigator offers a frame");
+        check(forArea(Area::Navigator, Qt::CrossCursor, true) == Qt::ClosedHandCursor,
+              "a dragged navigator closes its hand");
+        check(forArea(Area::Panel, Qt::CrossCursor, false) == Qt::ArrowCursor,
+              "a panel is not a picture");
+        check(forArea(Area::ScrubField, Qt::ArrowCursor, false) == Qt::SizeHorCursor,
+              "a draggable number says so");
+        check(forArea(Area::Ruler, Qt::ArrowCursor, false) == Qt::SplitHCursor,
+              "a ruler gives up a guide");
+        // After a drag the tool cursor comes back for every tool, not just for the hand: this is the
+        // rule that used to collapse back to a crosshair whatever the tool was.
+        check(afterInteraction(CanvasView::Tool::Move, false) == Qt::SizeAllCursor,
+              "move keeps its arrows after a drag");
+        check(afterInteraction(CanvasView::Tool::Type, false) == Qt::IBeamCursor,
+              "type keeps its beam after a drag");
+        check(afterInteraction(CanvasView::Tool::Move, true) == Qt::OpenHandCursor,
+              "space wins while it is held");
+        // Every tool has an answer, and the answers are not all the same.
+        const QVector<CanvasView::Tool> tools = {
+            CanvasView::Tool::Pan,    CanvasView::Tool::Move,      CanvasView::Tool::Marquee,
+            CanvasView::Tool::Ellipse, CanvasView::Tool::Lasso,    CanvasView::Tool::Polygon,
+            CanvasView::Tool::Wand,   CanvasView::Tool::Brush,     CanvasView::Tool::Heal,
+            CanvasView::Tool::Gradient, CanvasView::Tool::Shape,   CanvasView::Tool::Type,
+            CanvasView::Tool::Clone,  CanvasView::Tool::Crop,      CanvasView::Tool::Smudge,
+            CanvasView::Tool::Blur,   CanvasView::Tool::Eyedropper, CanvasView::Tool::Zoom,
+        };
+        bool everyToolAnswered = true;
+        bool differentSomewhere = false;
+        const Qt::CursorShape first = forTool(tools.first());
+        for (CanvasView::Tool tool : tools) {
+            const Qt::CursorShape shape = forTool(tool);
+            everyToolAnswered = everyToolAnswered && shape != Qt::BitmapCursor
+                                && shape != Qt::CustomCursor;
+            differentSomewhere = differentSomewhere || shape != first;
+        }
+        check(everyToolAnswered, "every tool has a cursor of its own kind");
+        check(differentSomewhere, "the tools do not all show the same cursor");
         std::printf("cursorcheck %s\n", ok ? "ok" : "mismatch");
         return ok ? 0 : 1;
     }
