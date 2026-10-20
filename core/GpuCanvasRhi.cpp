@@ -2,6 +2,11 @@
 /// Linux; Direct 3D 11 is the Windows fallback, and OpenGL the last resort. Which one a machine ends
 /// up with is decided at run time, so one build serves every machine.
 ///
+/// The compositing is one compute dispatch per layer: every invocation reads the canvas pixel it is
+/// about to write, so no two invocations touch the same place and a single canvas is enough. Drawing
+/// it as quads instead needs the canvas as a texture, which forces two canvases alternating, and that
+/// path faults inside the Intel Vulkan driver (see docs/PORTING.md 8b).
+///
 /// This file is only compiled when CMake found Qt's RHI headers, a shader builder and a Vulkan
 /// loader; otherwise `GpuCanvasNone.cpp` is compiled in its place, so no shared source needs a
 /// feature macro.
@@ -22,8 +27,8 @@
 #endif
 
 #include <QFile>
-#include <QVector4D>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -106,78 +111,48 @@ Device &device()
     return cached;
 }
 
-/// Six vertices of a quad in clip space with their texture coordinates; the rectangle is filled in
-/// per layer, the texture coordinates never change.
-void quadVertices(float x0, float y0, float x1, float y1, float *out)
+/// Turns a picture into the straight RGBA a sampler and a storage image both want.
+QImage asRgba(const QImage &image)
 {
-    const float data[6][4] = {
-        { x0, y0, 0.0f, 0.0f }, { x1, y0, 1.0f, 0.0f }, { x1, y1, 1.0f, 1.0f },
-        { x0, y0, 0.0f, 0.0f }, { x1, y1, 1.0f, 1.0f }, { x0, y1, 0.0f, 1.0f },
-    };
-    std::memcpy(out, data, sizeof(data));
+    if (image.isNull())
+        return image;
+    if (image.format() == QImage::Format_RGBA8888)
+        return image;
+    return image.convertToFormat(QImage::Format_RGBA8888);
 }
 
-} // namespace
-
-GpuInfo gpuInfo()
+/// Composites one tile of the canvas and reads it back, straight alpha. `tile` is in document pixels;
+/// only that rectangle is drawn, so each tile is a small canvas.
+QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
 {
-    GpuInfo info;
-    Device &found = device();
-    info.available = found.ok;
-    info.backend = found.backend;
-    info.device = found.device;
-    info.reason = found.ok ? QString()
-                           : (found.reason.isEmpty()
-                                  ? QStringLiteral("the GPU path was not configured in this build")
-                                  : found.reason);
-    return info;
-}
-
-namespace {
-
-/// Draws one tile of the canvas on the GPU and reads it back, straight alpha. `tile` is in document
-/// pixels; the picture drawn is only that rectangle, so each tile is a small render target.
-QImage renderTile(QRhi *rhi, const QSize &canvasSize, const QVector<GpuLayer> &layers,
-                  const QRect &tile)
-{
-    Q_UNUSED(canvasSize);
     const QSize size = tile.size();
-
-    const QShader vertexShader = loadShader(QStringLiteral("canvas.vert.qsb"));
-    const QShader fragmentShader = loadShader(QStringLiteral("canvas.frag.qsb"));
-    if (!vertexShader.isValid() || !fragmentShader.isValid()) {
-        std::fprintf(stderr, "  [gpu] shader load failed in %s\n", COMP_SHADER_DIR);
+    const QShader shader = loadShader(QStringLiteral("canvas.comp.qsb"));
+    if (!shader.isValid()) {
+        std::fprintf(stderr, "  [gpu] compute shader load failed in %s\n", COMP_SHADER_DIR);
         return QImage();
     }
 
-    // The picture is drawn into an offscreen texture and read back, which is what a canvas that is
-    // not on screen does anyway.
-    QRhiTexture *canvas = rhi->newTexture(QRhiTexture::RGBA8, size, 1,
-                                          QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource);
-    if (!canvas->create()) {
-        std::fprintf(stderr, "  [gpu] canvas texture create failed\n");
+    // A canvas that a compute dispatch can write and that can then be read back. The render target
+    // flag is what lets it be cleared before the first layer.
+    QRhiTexture *canvas =
+        rhi->newTexture(QRhiTexture::RGBA8, size, 1,
+                        QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource
+                            | QRhiTexture::UsedWithLoadStore);
+    if (!canvas->create())
         return QImage();
-    }
-    QRhiTextureRenderTarget *target =
+    QRhiTextureRenderTarget *clearTarget =
         rhi->newTextureRenderTarget({ QRhiColorAttachment(canvas) });
-    QRhiRenderPassDescriptor *pass = target->newCompatibleRenderPassDescriptor();
-    target->setRenderPassDescriptor(pass);
-    if (!target->create()) {
-        std::fprintf(stderr, "  [gpu] render target create failed\n");
+    QRhiRenderPassDescriptor *clearPass = clearTarget->newCompatibleRenderPassDescriptor();
+    clearTarget->setRenderPassDescriptor(clearPass);
+    if (!clearTarget->create())
         return QImage();
-    }
 
-    // One segment of six vertices per layer, so nothing has to be rewritten inside the pass.
-    QRhiBuffer *vertices = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
-                                          sizeof(float) * 24 * layers.size());
-    // One 256-byte slot per layer: a uniform buffer view has to start on a 256-byte boundary.
+    // One uniform slot per layer, 256-byte aligned; the block itself is 48 bytes.
     const int uniformSlot = 256;
     QRhiBuffer *uniforms = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
                                           uniformSlot * layers.size());
-    if (!vertices->create() || !uniforms->create()) {
-        std::fprintf(stderr, "  [gpu] buffers create failed\n");
+    if (!uniforms->create())
         return QImage();
-    }
 
     QRhiSampler *sampler = rhi->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest,
                                            QRhiSampler::None, QRhiSampler::ClampToEdge,
@@ -185,110 +160,115 @@ QImage renderTile(QRhi *rhi, const QSize &canvasSize, const QVector<GpuLayer> &l
     if (!sampler->create())
         return QImage();
 
-    // One vertex layout shared by every layer; the textures and the bindings are per layer because a
-    // sampled texture cannot be swapped inside a binding.
-    QRhiVertexInputLayout layout;
-    layout.setBindings({ QRhiVertexInputBinding(4 * sizeof(float)) });
-    layout.setAttributes({
-        QRhiVertexInputAttribute(0, 0, QRhiVertexInputAttribute::Float2, 0),
-        QRhiVertexInputAttribute(0, 1, QRhiVertexInputAttribute::Float2, 2 * sizeof(float)),
-    });
+    // One transparent pixel stands in for a mask or a clipping shape a layer does not have, so the
+    // bindings always describe the same set of samplers.
+    QRhiTexture *blank = rhi->newTexture(QRhiTexture::RGBA8, QSize(1, 1), 1);
+    if (!blank->create())
+        return QImage();
 
-    QVector<QRhiTexture *> textures;
+    QRhiComputePipeline *pipeline = rhi->newComputePipeline();
+    pipeline->setShaderStage({ QRhiShaderStage::Compute, shader });
+
+    QVector<QRhiTexture *> layerTextures;
+    QVector<QRhiTexture *> maskTextures;
+    QVector<QRhiTexture *> clipTextures;
     QVector<QRhiShaderResourceBindings *> bindings;
     for (int index = 0; index < layers.size(); ++index) {
         const GpuLayer &layer = layers.at(index);
         QRhiTexture *texture = rhi->newTexture(QRhiTexture::RGBA8, layer.pixels.size(), 1);
         if (!texture->create())
             return QImage();
+        layerTextures.append(texture);
+
+        QRhiTexture *mask = blank;
+        if (!layer.mask.isNull()) {
+            mask = rhi->newTexture(QRhiTexture::RGBA8, layer.mask.size(), 1);
+            if (!mask->create())
+                return QImage();
+        }
+        maskTextures.append(mask);
+
+        QRhiTexture *clip = blank;
+        if (!layer.clipAlpha.isNull()) {
+            clip = rhi->newTexture(QRhiTexture::RGBA8, layer.clipAlpha.size(), 1);
+            if (!clip->create())
+                return QImage();
+        }
+        clipTextures.append(clip);
+
         QRhiShaderResourceBindings *resources = rhi->newShaderResourceBindings();
-        resources->setBindings({
-            QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
-                                                      texture, sampler),
-            QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::FragmentStage,
-                                                     uniforms, index * uniformSlot, 16),
-        });
+        QVector<QRhiShaderResourceBinding> list;
+        list.append(QRhiShaderResourceBinding::uniformBuffer(
+            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 48));
+        list.append(QRhiShaderResourceBinding::sampledTexture(
+            1, QRhiShaderResourceBinding::ComputeStage, texture, sampler));
+        list.append(QRhiShaderResourceBinding::sampledTexture(
+            2, QRhiShaderResourceBinding::ComputeStage, mask, sampler));
+        list.append(QRhiShaderResourceBinding::sampledTexture(
+            3, QRhiShaderResourceBinding::ComputeStage, clip, sampler));
+        list.append(QRhiShaderResourceBinding::imageLoadStore(
+            4, QRhiShaderResourceBinding::ComputeStage, canvas, 0));
+        resources->setBindings(list.begin(), list.end());
         if (!resources->create())
             return QImage();
-        textures.append(texture);
         bindings.append(resources);
     }
 
-    // Straight alpha in, premultiplied out: the blend is One / OneMinusSrcAlpha, so what lands in the
-    // canvas is a premultiplied picture, which the read-back turns back into straight alpha.
-    QRhiGraphicsPipeline::TargetBlend blend;
-    blend.enable = true;
-    blend.srcColor = QRhiGraphicsPipeline::One;
-    blend.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-    blend.srcAlpha = QRhiGraphicsPipeline::One;
-    blend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
-
-    bool ok = true;
-    QVector<QRhiGraphicsPipeline *> pipelines;
-    for (int index = 0; index < layers.size(); ++index) {
-        QRhiGraphicsPipeline *pipeline = rhi->newGraphicsPipeline();
-        pipeline->setShaderStages({
-            { QRhiShaderStage::Vertex, vertexShader },
-            { QRhiShaderStage::Fragment, fragmentShader },
-        });
-        pipeline->setVertexInputLayout(layout);
-        pipeline->setShaderResourceBindings(bindings.at(index));
-        pipeline->setRenderPassDescriptor(pass);
-        pipeline->setTargetBlends({ blend });
-        pipeline->setDepthTest(false);
-        pipeline->setDepthWrite(false);
-        if (!pipeline->create()) {
-            std::fprintf(stderr, "  [gpu] pipeline create failed\n");
-            ok = false;
-            break;
-        }
-        pipelines.append(pipeline);
-    }
-    if (!ok)
+    // The pipeline wants a set of bindings up front; the dispatches use their own.
+    pipeline->setShaderResourceBindings(bindings.value(0));
+    if (!pipeline->create())
         return QImage();
 
     QRhiCommandBuffer *commands = nullptr;
     rhi->beginOffscreenFrame(&commands);
-    // Everything the draws need is in place before the pass opens: texture uploads and buffer writes
-    // inside a pass are where drivers tend to disagree.
-    const int segment = int(sizeof(float) * 24);
+
+    // The canvas starts empty. It is a render target, so it is cleared rather than uploaded into.
+    commands->beginPass(clearTarget, QColor(0, 0, 0, 0), { 1.0f, 0 });
+    commands->endPass();
+
     QRhiResourceUpdateBatch *updates = rhi->nextResourceUpdateBatch();
     for (int index = 0; index < layers.size(); ++index) {
         const GpuLayer &layer = layers.at(index);
-        float quad[24];
-        // Document pixels to clip space: x right, y down, so the canvas keeps the picture's sense.
-        const float left = float((layer.offset.x() - tile.x()) / size.width()) * 2.0f - 1.0f;
-        const float top = float((layer.offset.y() - tile.y()) / size.height()) * 2.0f - 1.0f;
-        const float right =
-            float((layer.offset.x() + layer.pixels.width() - tile.x()) / size.width()) * 2.0f - 1.0f;
-        const float bottom =
-            float((layer.offset.y() + layer.pixels.height() - tile.y()) / size.height()) * 2.0f - 1.0f;
-        // Vulkan hands the rows back bottom first and Direct 3D top first, so the quad is laid out
-        // to match the back end in use rather than one orientation being declared correct.
-        if (rhi->backend() == QRhi::Vulkan)
-            quadVertices(left, top, right, bottom, quad);
-        else
-            quadVertices(left, -top, right, -bottom, quad);
-        updates->updateDynamicBuffer(vertices, index * segment, segment, quad);
-        updates->uploadTexture(textures.at(index), layer.pixels);
-    }
-    for (int index = 0; index < layers.size(); ++index) {
-        const float opacity = float(layers.at(index).opacity);
-        updates->updateDynamicBuffer(uniforms, index * uniformSlot, sizeof(float), &opacity);
+        updates->uploadTexture(layerTextures.at(index), asRgba(layer.pixels));
+        if (maskTextures.at(index) != blank)
+            updates->uploadTexture(maskTextures.at(index), asRgba(layer.mask));
+        if (clipTextures.at(index) != blank)
+            updates->uploadTexture(clipTextures.at(index), asRgba(layer.clipAlpha));
+
+        // Laid out the way std140 wants it: four 32-bit values, then two vec4s.
+        struct Block {
+            float opacity;
+            qint32 blend;
+            qint32 hasMask;
+            qint32 hasClip;
+            float tileRect[4];
+            float layerRect[4];
+        } block{};
+        block.opacity = float(layer.opacity);
+        block.blend = qint32(layer.blend);
+        block.hasMask = layer.mask.isNull() ? 0 : 1;
+        block.hasClip = layer.clipAlpha.isNull() ? 0 : 1;
+        block.tileRect[0] = float(tile.x());
+        block.tileRect[1] = float(tile.y());
+        block.tileRect[2] = float(size.width());
+        block.tileRect[3] = float(size.height());
+        block.layerRect[0] = float(layer.offset.x());
+        block.layerRect[1] = float(layer.offset.y());
+        block.layerRect[2] = float(layer.pixels.width());
+        block.layerRect[3] = float(layer.pixels.height());
+        updates->updateDynamicBuffer(uniforms, index * uniformSlot, int(sizeof(block)), &block);
     }
     commands->resourceUpdate(updates);
 
-    // One pass for the whole canvas: a pass per layer would clear what the layer before it drew.
-    commands->beginPass(target, QColor(0, 0, 0, 0), { 1.0f, 0 });
+    const int groupX = (size.width() + 7) / 8;
+    const int groupY = (size.height() + 7) / 8;
     for (int index = 0; index < layers.size(); ++index) {
-        commands->setGraphicsPipeline(pipelines.at(index));
-        commands->setViewport({ 0, 0, float(size.width()), float(size.height()) });
-        commands->setShaderResources();
-        const QRhiCommandBuffer::VertexInput input(vertices, index * segment);
-        commands->setVertexInput(0, 1, &input);
-        commands->draw(6);
+        commands->beginComputePass();
+        commands->setComputePipeline(pipeline);
+        commands->setShaderResources(bindings.at(index));
+        commands->dispatch(groupX, groupY, 1);
+        commands->endComputePass();
     }
-    commands->endPass();
 
     QRhiReadbackResult readback;
     QRhiResourceUpdateBatch *readBack = rhi->nextResourceUpdateBatch();
@@ -296,17 +276,20 @@ QImage renderTile(QRhi *rhi, const QSize &canvasSize, const QVector<GpuLayer> &l
     commands->resourceUpdate(readBack);
     rhi->endOffscreenFrame();
 
-    for (QRhiGraphicsPipeline *pipeline : pipelines)
-        pipeline->destroy();
-    for (int index = 0; index < textures.size(); ++index) {
+    pipeline->destroy();
+    for (int index = 0; index < bindings.size(); ++index) {
         bindings.at(index)->destroy();
-        textures.at(index)->destroy();
+        layerTextures.at(index)->destroy();
+        if (maskTextures.at(index) != blank)
+            maskTextures.at(index)->destroy();
+        if (clipTextures.at(index) != blank)
+            clipTextures.at(index)->destroy();
     }
+    blank->destroy();
     sampler->destroy();
-    vertices->destroy();
     uniforms->destroy();
-    target->destroy();
-    pass->destroy();
+    clearTarget->destroy();
+    clearPass->destroy();
     canvas->destroy();
 
     if (readback.data.isEmpty()) {
@@ -336,6 +319,20 @@ QImage renderTile(QRhi *rhi, const QSize &canvasSize, const QVector<GpuLayer> &l
 
 } // namespace
 
+GpuInfo gpuInfo()
+{
+    GpuInfo info;
+    Device &found = device();
+    info.available = found.ok;
+    info.backend = found.backend;
+    info.device = found.device;
+    info.reason = found.ok ? QString()
+                           : (found.reason.isEmpty()
+                                  ? QStringLiteral("the GPU path was not configured in this build")
+                                  : found.reason);
+    return info;
+}
+
 QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers,
                             const QSize &tileSize)
 {
@@ -343,8 +340,7 @@ QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers,
     if (!found.ok || layers.isEmpty() || size.isEmpty())
         return QImage();
 
-    // The tiles, row by row. An empty or non-positive tile size means one tile of the whole canvas,
-    // which is the untitled path.
+    // The tiles, row by row. An empty or non-positive tile size means one tile of the whole canvas.
     QVector<QRect> tiles;
     if (tileSize.isEmpty() || tileSize.width() <= 0 || tileSize.height() <= 0) {
         tiles.append(QRect(QPoint(0, 0), size));
@@ -360,10 +356,8 @@ QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers,
     QImage picture(size, QImage::Format_RGBA8888);
     picture.fill(0);
     for (const QRect &tile : tiles) {
-        const QImage piece = renderTile(found.rhi, size, layers, tile);
-        if (piece.isNull())
-            return QImage();
-        if (piece.size() != tile.size())
+        const QImage piece = renderTile(found.rhi, layers, tile);
+        if (piece.isNull() || piece.size() != tile.size())
             return QImage();
         for (int row = 0; row < tile.height(); ++row)
             std::memcpy(picture.scanLine(tile.y() + row) + qint64(tile.x()) * 4,

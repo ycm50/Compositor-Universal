@@ -160,16 +160,19 @@ Calibration 六原色、参数曲线四段、Color Mixer 八色、Color Grading�
 | 光标形状 | 自定义光标资源（AppKit 光标矩形） | **一个地方决定所有光标**（`app/CursorPolicy`）：每个工具一种、画布透传、导航器拖动时闭合手、面板箭头、可拖动数字横向光标、标尺拆分光标；跨面板跟随由各面板自己持有光标实现（Qt 负责跨界切换） | ✅ 机制不同（Qt 无 AppKit 光标矩形），行为一致 |光标矩形机制差异（9 个测试） |
 | 本机集成 | NSWorkspace / 服务菜单 | 最近文件 + `QFileOpenEvent` + 打开所在目录（可移植部分） | 服务菜单/停靠图标的宿主形态无对应（已在 ACCEPTANCE 说明） |
 
-### 8b. GPU 混合模式：试过，撞在驱动里
+### 8b. GPU 合成：从四边形式改成 compute
 
-想在 GPU 上做 Normal 以外的混合，需要"读画布 + 写画布"，于是改成两个渲染目标交替（乒乓）：第 i 层读 A 写 B，下一层读 B 写 A，每层再加一次全块拷贝把画布搬过去。三元层跑完、`endOffscreenFrame()` 提交时
-**在 Intel Vulkan 驱动内部段错误**（gdb 栈落在 `igvk64.dll`，不是本项目代码）。试过的调整都没绕开：共享
-render pass descriptor、把结果先拷到普通纹理再读回、目标只创建一次。D3D11 走同一份代码也有问题。
+第一版用四边形式绘制（固定管线混合）时只能做 Normal。想加混合模式就必须读"已画好的画布"，于是改成两个渲染目标乒乓：第 i 层读 A 写 B，每层再全块拷贝一次。三层跑完、`endOffscreenFrame()` 提交时**在 Intel Vulkan 驱动内部段错误**（gdb 栈落在 `igvk64.dll`，不是本项目代码）；共享 render pass descriptor、先拷到普通纹理再读回、目标只创建一次，都没绕开。
 
-结论与现状：**GPU 画布目前只做 Normal**（含分块，已验证与 CPU 逐像素一致）。下一步可选的路线：
-1. 每层单独一帧（每帧一个 pass），帧间用 `copyTexture` 搬运画布——帧数变多但状态简单；
-2. 用 compute shader + storage image 直接读改写同一张画布（Vulkan/D3D12 都支持，D3D11 不行）；
-3. 蒙版可以**不碰画布**：它只改源 alpha，在着色器里再采一张蒙版纹理相乘即可，不需要乒乓——这条最省事，应该先做。
+现在的做法是 **compute shader**：画布是一张 storage image，每层一次 dispatch，**每个 invocation 只读自己那一格、写那一格**，所以不存在跨 invocation 竞争，也不需要第二张画布。这一步顺带把三件事一次解决了：
+
+| 能力 | 实现 |
+|---|---|
+| 混合模式 | 着色器里按 `blend` 选 Normal / Multiply / Screen / Add 的公式，与 CPU 的 `blendChannel` 逐项一致 |
+| 图层蒙版 | 再采一张蒙版纹理，乘到源 alpha 上 |
+| 剪贴的"可见范围" | 再采一张基底 alpha 纹理，同样乘到源 alpha 上（**注意**：这是"被基底形状裁剪"，不是原版"整个剪贴栈按基底模式一次性混合"的语义，后者仍在 CPU） |
+
+`--gpucheck` 的 `effects` 一项就是把上面五种情形（三种混合、蒙版、剪贴）逐像素与 CPU 比：本机两个后端都是 **0**。
 ## 9. 验收方式
 
 1. **功能台账**（[FEATURES.md](FEATURES.md)）：逐条勾选，缺一条不算完成。

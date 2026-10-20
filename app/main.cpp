@@ -1330,10 +1330,110 @@ int main(int argc, char *argv[])
         }
         // One step of slack: the canvas is premultiplied while it is drawn and turned back into
         // straight alpha afterwards, which can round either way.
-        const bool passed = worst <= 1 && tiledWorst <= 1;
-        std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d\n",
+        // Blend modes, masks and clipping all run in the same compute shader, so each is compared
+        // with the CPU doing the equivalent work. A mask or a clipping shape only ever multiplies the
+        // layer source alpha, so the reference is the same picture with that alpha applied first.
+        int effectWorst = 0;
+        QString worstEffect;
+        struct EffectTest {
+            comp::BlendMode cpu;
+            comp::GpuLayer::Blend gpu;
+            bool mask;
+            bool clip;
+            const char *name;
+        };
+        const EffectTest effects[] = {
+            { comp::BlendMode::Multiply, comp::GpuLayer::Blend::Multiply, false, false, "multiply" },
+            { comp::BlendMode::Screen, comp::GpuLayer::Blend::Screen, false, false, "screen" },
+            { comp::BlendMode::LinearDodge, comp::GpuLayer::Blend::Add, false, false, "add" },
+            { comp::BlendMode::Normal, comp::GpuLayer::Blend::Normal, true, false, "mask" },
+            { comp::BlendMode::Normal, comp::GpuLayer::Blend::Normal, false, true, "clip" },
+        };
+        for (const EffectTest &effect : effects) {
+            const QSize canvasSize(64, 48);
+            const QRect topRect(8, 6, 40, 30);
+            QImage topPixels(topRect.size(), QImage::Format_RGBA8888);
+            topPixels.fill(QColor(200, 120, 60, 190));
+            // The gate the effect applies, kept as a picture so both sides use the same numbers.
+            QImage gate(topRect.size(), QImage::Format_RGBA8888);
+            gate.fill(QColor(0, 0, 0, 0));
+            for (int y = 0; y < gate.height(); ++y) {
+                for (int x = 0; x < gate.width(); ++x) {
+                    const int coverage = (x < gate.width() / 2) ? 255 : 0;
+                    gate.setPixelColor(x, y, QColor(coverage, coverage, coverage, 255));
+                }
+            }
+
+            comp::Project reference;
+            reference.manifest.documentID = QUuid::createUuid();
+            reference.manifest.width = canvasSize.width();
+            reference.manifest.height = canvasSize.height();
+            reference.manifest.layers.clear();
+            QVector<comp::GpuLayer> stack;
+            for (int at = 0; at < 2; ++at) {
+                QImage pixels = at == 0 ? QImage(canvasSize, QImage::Format_RGBA8888) : topPixels;
+                if (at == 0)
+                    pixels.fill(QColor(90, 140, 200, 255));
+                const QRect rect = at == 0 ? QRect(QPoint(0, 0), canvasSize) : topRect;
+
+                comp::GpuLayer gpuLayer;
+                gpuLayer.pixels = pixels;
+                gpuLayer.offset = QPointF(rect.topLeft());
+                gpuLayer.opacity = 1.0;
+                gpuLayer.blend = at == 0 ? comp::GpuLayer::Blend::Normal : effect.gpu;
+                if (at == 1 && effect.mask)
+                    gpuLayer.mask = gate;
+                if (at == 1 && effect.clip)
+                    gpuLayer.clipAlpha = gate;
+                stack.append(gpuLayer);
+
+                // The same layer for the CPU: a gate is applied to the source alpha up front.
+                QImage referencePixels = pixels;
+                if (at == 1 && (effect.mask || effect.clip)) {
+                    referencePixels = pixels.copy();
+                    for (int y = 0; y < referencePixels.height(); ++y) {
+                        uchar *line = referencePixels.scanLine(y);
+                        for (int x = 0; x < referencePixels.width(); ++x) {
+                            uchar *pixel = line + x * 4;
+                            pixel[3] = uchar((pixel[3] * gate.pixelColor(x, y).red()) / 255);
+                        }
+                    }
+                }
+                comp::LayerRecord layer;
+                layer.id = QUuid::createUuid();
+                layer.name = QStringLiteral("Effect layer");
+                layer.opacity = 1.0;
+                layer.blendMode = at == 0 ? comp::BlendMode::Normal : effect.cpu;
+                layer.transform.origin = QPointF(rect.topLeft());
+                layer.transform.size = QSizeF(rect.size());
+                layer.imageFile = QStringLiteral("effect-layer.png");
+                reference.images[layer.id] = referencePixels;
+                reference.manifest.layers.push_back(layer);
+            }
+            const QImage wanted =
+                comp::Compositor(reference).render().convertToFormat(QImage::Format_RGBA8888);
+            const QImage got = comp::compositeLayersOnGpu(canvasSize, stack);
+            if (got.isNull() || got.size() != wanted.size())
+                return 1;
+            for (int y = 0; y < wanted.height(); ++y) {
+                const uchar *a = wanted.constScanLine(y);
+                const uchar *b = got.constScanLine(y);
+                for (int x = 0; x < wanted.width() * 4; ++x) {
+                    const int difference = qAbs(int(a[x]) - int(b[x]));
+                    if (difference > effectWorst) {
+                        effectWorst = difference;
+                        worstEffect = QString::fromLatin1(effect.name);
+                    }
+                }
+            }
+        }
+        const bool passed = worst <= 1 && tiledWorst <= 1 && effectWorst <= 2;
+        std::printf("gpucheck %s: %s %s, worst channel difference %d, tiled %d, effects %d%s\n",
                     passed ? "ok" : "FAILED", qPrintable(info.backend), qPrintable(info.device), worst,
-                    tiledWorst);
+                    tiledWorst, effectWorst,
+                    worstEffect.isEmpty()
+                        ? ""
+                        : qPrintable(QStringLiteral(" (") + worstEffect + QStringLiteral(")")));
         return passed ? 0 : 1;
     }
     if (argc >= 4 && QString::fromLocal8Bit(argv[1]) == QLatin1StringView("--distortcheck")) {

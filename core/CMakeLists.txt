@@ -114,15 +114,13 @@ option(COMP_GPU_CANVAS "Build the GPU canvas path (Qt RHI, shaders, Vulkan)" ON)
 if(COMP_GPU_CANVAS AND QSB_EXECUTABLE AND QRHI_PRIVATE_INCLUDE AND Vulkan_FOUND)
     set(_shader_out "${CMAKE_CURRENT_BINARY_DIR}/shaders")
     add_custom_command(
-        OUTPUT "${_shader_out}/canvas.vert.qsb" "${_shader_out}/canvas.frag.qsb"
+        OUTPUT "${_shader_out}/canvas.comp.qsb"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${_shader_out}"
-        COMMAND "${QSB_EXECUTABLE}" --glsl "100es,120,150,330,440" --hlsl 50 --msl 12 -o "${_shader_out}/canvas.vert.qsb" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/canvas.vert"
-        COMMAND "${QSB_EXECUTABLE}" --glsl "100es,120,150,330,440" --hlsl 50 --msl 12 -o "${_shader_out}/canvas.frag.qsb" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/canvas.frag"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/canvas.vert" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/canvas.frag"
-        COMMENT "Building the canvas shaders"
+        COMMAND "${QSB_EXECUTABLE}" --glsl "310es,430" --hlsl 50 --msl 12 -o "${_shader_out}/canvas.comp.qsb" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/canvas.comp"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/canvas.comp"
+        COMMENT "Building the canvas compute shader"
         VERBATIM)
-    target_sources(comp_core PRIVATE GpuCanvasRhi.cpp
-                   "${_shader_out}/canvas.vert.qsb" "${_shader_out}/canvas.frag.qsb")
+    target_sources(comp_core PRIVATE GpuCanvasRhi.cpp "${_shader_out}/canvas.comp.qsb")
     # rhi/qrhi.h sits under .../QtGui/6.x.y/QtGui, and the private headers reach across into the
     # QtCore ones, so both version directories have to be on the include path.
     get_filename_component(_qt_gui_version_dir "${QRHI_PRIVATE_INCLUDE}" ABSOLUTE)

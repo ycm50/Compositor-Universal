@@ -1,0 +1,68 @@
+#version 430
+
+// One layer composited over the canvas, one invocation per pixel. The canvas is a storage image, so
+// the invocation reads the pixel it is about to write and nothing else: no two invocations touch the
+// same place, which is what makes reading and writing one image safe here. Doing it this way avoids
+// needing two canvases to alternate between.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std140, binding = 0) uniform LayerBlock
+{
+    float opacity;
+    int blend;     // 0 Normal, 1 Multiply, 2 Screen, 3 Add
+    int hasMask;   // 1 when a mask texture is bound
+    int hasClip;   // 1 when a clipping alpha texture is bound
+    // Rectangles in document pixels: xy is the corner, zw the size.
+    vec4 tile;
+    vec4 layerRect;
+};
+
+layout(binding = 1) uniform sampler2D layerTexture;
+layout(binding = 2) uniform sampler2D maskTexture;
+layout(binding = 3) uniform sampler2D clipTexture;
+layout(binding = 4, rgba8) uniform image2D canvasImage;
+
+void main()
+{
+    const ivec2 local = ivec2(gl_GlobalInvocationID.xy);
+    if (local.x >= int(tile.z) || local.y >= int(tile.w))
+        return;
+
+    const ivec2 document = local + ivec2(tile.xy);
+    const vec2 uv = (vec2(document) + 0.5 - layerRect.xy) / layerRect.zw;
+
+    vec4 source = vec4(0.0);
+    if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))))
+        source = texture(layerTexture, uv);
+
+    float sourceAlpha = source.a * opacity;
+    if (hasMask == 1)
+        sourceAlpha *= texture(maskTexture, uv).r;
+    // A clipped layer only shows where the base layer it hangs from shows.
+    if (hasClip == 1)
+        sourceAlpha *= texture(clipTexture, uv).r;
+
+    // The canvas holds premultiplied color, so its straight color comes back by dividing by alpha.
+    const vec4 base = imageLoad(canvasImage, local);
+    const float baseAlpha = base.a;
+    const vec3 baseColor = baseAlpha > 0.0 ? base.rgb / baseAlpha : vec3(0.0);
+    const vec3 sourceColor = source.rgb;
+
+    vec3 blended = sourceColor;
+    if (blend == 1)
+        blended = sourceColor * baseColor;
+    else if (blend == 2)
+        blended = sourceColor + baseColor - sourceColor * baseColor;
+    else if (blend == 3)
+        blended = min(sourceColor + baseColor, vec3(1.0));
+
+    // A blend function only sees the part of the canvas that is there; the rest is the source. Then
+    // the source goes over the canvas with straight alpha.
+    const vec3 mixed = mix(sourceColor, blended, baseAlpha);
+    const float outAlpha = sourceAlpha + baseAlpha * (1.0 - sourceAlpha);
+    const vec3 outColor =
+        outAlpha > 0.0
+            ? (sourceAlpha * mixed + baseAlpha * baseColor * (1.0 - sourceAlpha)) / outAlpha
+            : vec3(0.0);
+    imageStore(canvasImage, local, vec4(outColor * outAlpha, outAlpha));
+}
