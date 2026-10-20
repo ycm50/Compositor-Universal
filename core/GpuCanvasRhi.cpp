@@ -167,7 +167,10 @@ QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers)
     // One segment of six vertices per layer, so nothing has to be rewritten inside the pass.
     QRhiBuffer *vertices = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
                                           sizeof(float) * 24 * layers.size());
-    QRhiBuffer *uniforms = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 16);
+    // One 256-byte slot per layer: a uniform buffer view has to start on a 256-byte boundary.
+    const int uniformSlot = 256;
+    QRhiBuffer *uniforms = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
+                                          uniformSlot * layers.size());
     if (!vertices->create() || !uniforms->create()) {
         std::fprintf(stderr, "  [gpu] buffers create failed\n");
         return QImage();
@@ -190,7 +193,8 @@ QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers)
 
     QVector<QRhiTexture *> textures;
     QVector<QRhiShaderResourceBindings *> bindings;
-    for (const GpuLayer &layer : layers) {
+    for (int index = 0; index < layers.size(); ++index) {
+        const GpuLayer &layer = layers.at(index);
         QRhiTexture *texture = rhi->newTexture(QRhiTexture::RGBA8, layer.pixels.size(), 1);
         if (!texture->create())
             return QImage();
@@ -199,7 +203,7 @@ QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers)
             QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
                                                       texture, sampler),
             QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::FragmentStage,
-                                                     uniforms),
+                                                     uniforms, index * uniformSlot, 16),
         });
         if (!resources->create())
             return QImage();
@@ -254,16 +258,23 @@ QImage compositeLayersOnGpu(const QSize &size, const QVector<GpuLayer> &layers)
         const float top = float(layer.offset.y() / size.height()) * 2.0f - 1.0f;
         const float right = float((layer.offset.x() + layer.pixels.width()) / size.width()) * 2.0f - 1.0f;
         const float bottom = float((layer.offset.y() + layer.pixels.height()) / size.height()) * 2.0f - 1.0f;
-        quadVertices(left, -top, right, -bottom, quad);
+        // Vulkan hands the rows back bottom first and Direct 3D top first, so the quad is laid out
+        // to match the back end in use rather than one orientation being declared correct.
+        if (rhi->backend() == QRhi::Vulkan)
+            quadVertices(left, top, right, bottom, quad);
+        else
+            quadVertices(left, -top, right, -bottom, quad);
         updates->updateDynamicBuffer(vertices, index * segment, segment, quad);
         updates->uploadTexture(textures.at(index), layer.pixels);
     }
-    const float opacity = float(layers.last().opacity);
-    updates->updateDynamicBuffer(uniforms, 0, sizeof(float), &opacity);
+    for (int index = 0; index < layers.size(); ++index) {
+        const float opacity = float(layers.at(index).opacity);
+        updates->updateDynamicBuffer(uniforms, index * uniformSlot, sizeof(float), &opacity);
+    }
     commands->resourceUpdate(updates);
 
     // One pass for the whole canvas: a pass per layer would clear what the layer before it drew.
-    commands->beginPass(target, QColor(255, 0, 0, 255), { 1.0f, 0 });
+    commands->beginPass(target, QColor(0, 0, 0, 0), { 1.0f, 0 });
     for (int index = 0; index < layers.size(); ++index) {
         commands->setGraphicsPipeline(pipelines.at(index));
         commands->setViewport({ 0, 0, float(size.width()), float(size.height()) });

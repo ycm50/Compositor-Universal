@@ -107,9 +107,9 @@ foreach(_include IN LISTS _qt_gui_includes)
     endif()
 endforeach()
 
-# Off by default: the GPU canvas is still being brought up, and a default build has to stay a
-# build a person can use. Turn it on with -DCOMP_GPU_CANVAS=ON.
-option(COMP_GPU_CANVAS "Build the GPU canvas path (Qt RHI, shaders, Vulkan)" OFF)
+# On by default, and quietly off again when the tools are missing: the check that uses it says
+# which of the two happened instead of failing.
+option(COMP_GPU_CANVAS "Build the GPU canvas path (Qt RHI, shaders, Vulkan)" ON)
 
 if(COMP_GPU_CANVAS AND QSB_EXECUTABLE AND QRHI_PRIVATE_INCLUDE AND Vulkan_FOUND)
     set(_shader_out "${CMAKE_CURRENT_BINARY_DIR}/shaders")

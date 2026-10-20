@@ -175,6 +175,7 @@ Normal；Darken, Multiply, Color Burn, Linear Burn；Lighten, Screen, Color Dodg
 | 项 | 原版 | 本版 |
 |---|---|---|
 | 三平台同源构建 | —（macOS 专用） | ✅ `CMakePresets.json`（`windows-msys` / `macos` / `linux`）+ `.github/workflows/build.yml` 三平台 CI + `docs/BUILD.md`；三平台共用是本版 `universal/` 的目标，由 `core_purity` 与 `platform_audit` 强制。**只有 Windows 实测**，mac/Linux 待 CI 首跑 |
+| GPU 画布 | ✅ Metal | 🔶 **已有真实 GPU 合成路径**（`GpuCanvasRhi` 走 Qt RHI：Vulkan 优先、D3D11 次之；`--gpucheck` 与 CPU 合成器逐通道对比，本机两个后端最大差 1）。目前只处理无蒙版、无剪贴、Normal 混合的普通图层；画布本身的日常渲染仍走 CPU |
 | 算法层纯度门禁 | ✅（Swift/C 分层） | ✅ `core_purity` 构建目标：`core/` 只许 Qt Core + Qt Gui，禁 Widgets/QML/平台 ifdef |
 | 平台中立审计 | — | ✅ `platform_audit`（CMake 目标 + CTest 测试）：扫描源码树（跳过所有 `build*` 目录与 `core_tests_output`，`tools/` 不参与）中的平台宏、平台头、硬编码 Windows 路径、外部进程调用 |
 | 金标准像素回归 | ✅（XCTest + 基准图） | 🔶 `tools/golden_test.py` + `tests/golden/<platform>/Demo.png`（默认逐字节自比，`ctest` 里是 `golden_demo`）；**与原版 macOS 渲染的跨实现基线仍需在 Mac 上生成** |
