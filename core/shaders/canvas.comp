@@ -39,6 +39,8 @@ layout(std140, binding = 0) uniform LayerBlock
     vec4 warp1;
     vec4 warp2;
     vec4 warpInfo;
+    // A colour laid over the layer: rgb, and how much of it in a (zero means none).
+    vec4 overlay;
 };
 
 layout(binding = 1) uniform sampler2D layerTexture;
@@ -308,7 +310,7 @@ float layerAlphaAt(vec2 document)
 float effectCoverage(ivec2 local)
 {
     const vec2 document = vec2(local) + tile.xy;
-    if (effect.x > 2.5) {
+    if (effect.x > 2.5 && effect.x < 3.5) {
         // A stroke: the shape grown by the reach, less the shape itself, which leaves the ring
         // outside the layer. Growing is a maximum over the window, the way the CPU does it.
         const int reach = max(1, int(effect.z));
@@ -337,7 +339,7 @@ float effectCoverage(ivec2 local)
             coverage += alpha * exp(-float(qx * qx + qy * qy) / (2.0 * sigma * sigma)) / total;
         }
     }
-    if (effect.x > 1.5)
+    if (effect.x > 1.5 && effect.x < 3.5)
         return coverage * (1.0 - layerAlphaAt(document)); // an outer glow only shows outside
     return coverage;
 }
@@ -430,6 +432,16 @@ void main()
         }
     } else if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) {
         source = texture(layerTexture, uv);
+    }
+
+    // Effects painted onto the layer itself, which is what the CPU's SourceAtop does: the colour
+    // is mixed in where the layer already covers, and the layer's own alpha is left alone.
+    if (overlay.a > 0.0)
+        source.rgb = mix(source.rgb, overlay.rgb, overlay.a);
+    if (effect.x > 3.5) {
+        const float soft = effectCoverage(local);
+        const float inside = clamp(1.0 - soft, 0.0, 1.0) * effect.w * source.a;
+        source.rgb = mix(source.rgb, effectColor.rgb, inside);
     }
 
     float sourceAlpha = source.a * opacity;

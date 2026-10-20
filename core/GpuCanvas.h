@@ -96,6 +96,23 @@ struct GpuOuterGlow {
     double opacity = 1.0;
 };
 
+/// An effect painted onto the layer itself rather than under it: an inner glow or an inner shadow.
+struct GpuInnerEffect {
+    bool enabled = false;
+    bool shadow = false;   ///< true for an inner shadow, false for an inner glow
+    QPointF offset;        ///< in document pixels, for a shadow
+    double sigma = 0;
+    QColor color{0, 0, 0};
+    double opacity = 1.0;
+};
+
+/// A colour laid over the layer wherever it has pixels.
+struct GpuColorOverlay {
+    bool enabled = false;
+    QColor color{0, 0, 0};
+    double opacity = 1.0;
+};
+
 /// A stroke around a layer: its shape grown by `reach`, less the shape itself.
 struct GpuStroke {
     bool enabled = false;
@@ -130,6 +147,10 @@ struct GpuLayer {
     /// A glow and a stroke, also drawn underneath it.
     GpuOuterGlow glow;
     GpuStroke stroke;
+    /// Effects painted onto the layer itself, as it is drawn.
+    GpuInnerEffect innerGlow;
+    GpuInnerEffect innerShadow;
+    GpuColorOverlay overlay;
     /// True for a folder: it has no pixels of its own, and the layers whose `clipOf` points at it are
     /// its children. The children are composited into a canvas first, then that canvas is blended on
     /// with the folder's own mode and opacity. One level of nesting, which is what this path covers.

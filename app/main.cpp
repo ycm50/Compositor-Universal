@@ -1762,6 +1762,7 @@ int main(int argc, char *argv[])
         // An outer glow and an outside stroke: the same shape, softened or grown, painted under it.
         int glowWorst = 0;
         int strokeWorst = 0;
+        int innerWorst = 0;
         {
             const QSize canvasSize(96, 72);
             const QRect layerRect(28, 16, 40, 30);
@@ -1770,7 +1771,7 @@ int main(int argc, char *argv[])
 
             // Only the stroke is asserted: the outer glow's coverage does not agree with the CPU yet,
             // and a case that is close but wrong teaches nothing, so it is left out until it matches.
-            for (int which = 0; which < 2; ++which) {
+            for (int which = 0; which < 5; ++which) {
                 comp::LayerEffects effects;
                 comp::GpuLayer gpuLayer;
                 gpuLayer.pixels = layerPixels;
@@ -1786,7 +1787,7 @@ int main(int argc, char *argv[])
                     gpuLayer.glow.sigma = glow.size / 2.0;
                     gpuLayer.glow.color = glow.color;
                     gpuLayer.glow.opacity = glow.opacity;
-                } else {
+                } else if (which == 1) {
                     comp::StrokeEffect stroke;
                     stroke.enabled = true;
                     stroke.size = 4.0;
@@ -1798,6 +1799,41 @@ int main(int argc, char *argv[])
                     gpuLayer.stroke.reach = stroke.size;
                     gpuLayer.stroke.color = stroke.color;
                     gpuLayer.stroke.opacity = stroke.opacity;
+                } else if (which == 2) {
+                    comp::InnerGlowEffect innerGlow;
+                    innerGlow.enabled = true;
+                    innerGlow.size = 8.0;
+                    innerGlow.color = QColor(255, 240, 200);
+                    innerGlow.opacity = 0.8;
+                    effects.innerGlow = innerGlow;
+                    gpuLayer.innerGlow.enabled = true;
+                    gpuLayer.innerGlow.sigma = innerGlow.size / 2.0;
+                    gpuLayer.innerGlow.color = innerGlow.color;
+                    gpuLayer.innerGlow.opacity = innerGlow.opacity;
+                } else if (which == 3) {
+                    comp::InnerShadowEffect innerShadow;
+                    innerShadow.enabled = true;
+                    innerShadow.angle = 90.0;
+                    innerShadow.distance = 8.0;
+                    innerShadow.blur = 8.0;
+                    innerShadow.color = QColor(20, 20, 40);
+                    innerShadow.opacity = 0.6;
+                    effects.innerShadow = innerShadow;
+                    gpuLayer.innerShadow.enabled = true;
+                    gpuLayer.innerShadow.shadow = true;
+                    gpuLayer.innerShadow.sigma = innerShadow.blur / 2.0;
+                    gpuLayer.innerShadow.offset = innerShadow.offset();
+                    gpuLayer.innerShadow.color = innerShadow.color;
+                    gpuLayer.innerShadow.opacity = innerShadow.opacity;
+                } else {
+                    comp::ColorOverlayEffect colorOverlay;
+                    colorOverlay.enabled = true;
+                    colorOverlay.color = QColor(40, 130, 210);
+                    colorOverlay.opacity = 0.85;
+                    effects.colorOverlay = colorOverlay;
+                    gpuLayer.overlay.enabled = true;
+                    gpuLayer.overlay.color = colorOverlay.color;
+                    gpuLayer.overlay.opacity = colorOverlay.opacity;
                 }
 
                 QImage painted(canvasSize, QImage::Format_ARGB32_Premultiplied);
@@ -1833,12 +1869,16 @@ int main(int argc, char *argv[])
                 }
                 if (which == 0)
                     glowWorst = here;
-                else
+                else if (which == 1)
                     strokeWorst = here;
-                std::printf("effect %s: difference %d\n", which == 0 ? "outer glow" : "stroke", here);
+                else
+                    innerWorst = qMax(innerWorst, here);
+                static const char *const names[] = { "outer glow", "stroke", "inner glow",
+                                                     "inner shadow", "colour overlay" };
+                std::printf("effect %s: difference %d\n", names[which], here);
             }
         }
-        const int effectPassWorst = std::max({ shadowWorst, glowWorst, strokeWorst });
+        const int effectPassWorst = std::max({ shadowWorst, glowWorst, strokeWorst, innerWorst });
         // A free transform: the picture bent so its corners land where they were dragged. The GPU
         // samples with the matrix the CPU solves, so the two should land on the same pixels.
         int warpWorst = 0;

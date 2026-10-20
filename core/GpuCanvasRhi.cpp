@@ -511,7 +511,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         steps.append(composite);
     }
 
-    // One uniform slot per dispatch, 256-byte aligned; the block itself is 224 bytes.
+    // One uniform slot per dispatch, 256-byte aligned; the block itself is 240 bytes.
     const int uniformSlot = 256;
     QRhiBuffer *uniforms = rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer,
                                           uniformSlot * std::max(1, int(steps.size())));
@@ -534,7 +534,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         QRhiShaderResourceBindings *resources = rhi->newShaderResourceBindings();
         QVector<QRhiShaderResourceBinding> list;
         list.append(QRhiShaderResourceBinding::uniformBuffer(
-            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 224));
+            0, QRhiShaderResourceBinding::ComputeStage, uniforms, index * uniformSlot, 240));
         list.append(QRhiShaderResourceBinding::sampledTexture(
             1, QRhiShaderResourceBinding::ComputeStage, read, sampler));
         list.append(QRhiShaderResourceBinding::sampledTexture(
@@ -613,6 +613,7 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
             float warp1[4];
             float warp2[4];
             float warpInfo[4];
+            float overlay[4];
         } block{};
         block.opacity = step.opacity;
         block.blend = step.blend;
@@ -672,6 +673,39 @@ QImage renderTile(QRhi *rhi, const QVector<GpuLayer> &layers, const QRect &tile)
         block.warpInfo[1] = warp ? float(warp->sourceSize.height()) : 0.0f;
         block.warpInfo[2] = (warp && warp->bicubic) ? 1.0f : 0.0f;
         block.warpInfo[3] = warp ? 1.0f : 0.0f;
+        // Effects painted onto the layer itself reuse the effect slots a layer step does not use.
+        block.overlay[0] = 0.0f;
+        block.overlay[1] = 0.0f;
+        block.overlay[2] = 0.0f;
+        block.overlay[3] = 0.0f;
+        if (step.layer >= 0 && step.sourceKind == 0) {
+            const GpuLayer &drawn = layers.at(step.layer);
+            if (drawn.overlay.enabled && drawn.overlay.opacity > 0.0) {
+                block.overlay[0] = float(drawn.overlay.color.redF());
+                block.overlay[1] = float(drawn.overlay.color.greenF());
+                block.overlay[2] = float(drawn.overlay.color.blueF());
+                block.overlay[3] = float(drawn.overlay.opacity);
+            }
+            const GpuInnerEffect *inner = nullptr;
+            if (drawn.innerShadow.enabled && drawn.innerShadow.opacity > 0.0
+                && drawn.innerShadow.sigma > 0.0)
+                inner = &drawn.innerShadow;
+            else if (drawn.innerGlow.enabled && drawn.innerGlow.opacity > 0.0
+                     && drawn.innerGlow.sigma > 0.0)
+                inner = &drawn.innerGlow;
+            if (inner) {
+                block.effect[0] = inner->shadow ? 5.0f : 4.0f;
+                block.effect[1] = float(std::max(inner->sigma, 0.05));
+                block.effect[2] = float(std::max(1, int(std::ceil(inner->sigma * 3.0))));
+                block.effect[3] = float(inner->opacity);
+                block.effectShift[0] = float(inner->offset.x());
+                block.effectShift[1] = float(inner->offset.y());
+                const QColor color = inner->color;
+                block.effectColor[0] = float(color.redF());
+                block.effectColor[1] = float(color.greenF());
+                block.effectColor[2] = float(color.blueF());
+            }
+        }
         if (step.layer >= 0 && layers.at(step.layer).warp.enabled)
             std::fprintf(stderr, "  [gpu] warp uniform for layer %d: enabled=%.0f matrix %.3f %.3f %.3f\\n",
                          step.layer, double(block.warpInfo[3]), double(block.warp0[0]),
